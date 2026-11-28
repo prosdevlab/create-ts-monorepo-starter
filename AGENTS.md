@@ -39,11 +39,18 @@ packages/cli/
 In the order a run touches them:
 
 - `cli.ts`: the bin entry. Calls `main` and sets `process.exitCode`; it never calls `process.exit()`, so output flushes.
+  An error nothing caught goes to `crashed`.
 - `main.ts`: `execute` parses the arguments, asks the questions when interactive, builds the plan, calls `run` and returns an
   `Outcome`; `main` prints it and returns its exit code. Exit codes: 0 done, 1 failure, 2 usage error, 3 toolchain (pnpm needs fixing, nothing created),
   4 install failed, 130 interrupted. `--check` runs only the pnpm check.
 - `outcome.ts`: the `Outcome` of a run, the error codes, `exitCode` (the one place exit codes are decided) and `codeOf`.
 - `report.ts`: `renderText` prints an `Outcome` as text; `failureFrom` turns an error into a failure.
+- `retry.ts`: `retryStep`, the command that runs a failed run again, offered only when the disk shows nothing changed.
+- `json.ts`: the `--json` contract: `JsonResult`, `toJson` (an explicit mapping from `Outcome`, so internal types never
+  reach stdout), `SCHEMA_VERSION`, and the objects for `--version` and a crash. README "For agents" states the rules.
+- `emit.ts`: writes the JSON object to stdout synchronously and in full (`writeAll`), and `crashed`, the last resort
+  for an error nothing caught.
+- `redact.ts`: removes credentials from pnpm's and git's output before it is printed or reported.
 - `args.ts`: `parseArgv` (`node:util` `parseArgs`) into `Options`; the `lib`, `cli`, `web` example list.
 - `names.ts`: folder to package name, and scope normalization.
 - `ui.ts`: the prompts (`createAsk`, @clack/prompts), two outputs (clack for terminals; plain for pipes, CI and
