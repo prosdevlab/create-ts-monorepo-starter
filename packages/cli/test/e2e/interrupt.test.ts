@@ -1,5 +1,12 @@
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import * as p from '@clack/prompts';
@@ -103,8 +110,18 @@ describe('interrupting and replacing', () => {
         kind: 'failed',
         error: { code: 'interrupted' },
         left: { target: 'missing' },
-        retry: { argv: expect.arrayContaining(['--json', '--', 'p-json']) },
       });
+      expect(object.retry.argv).toStrictEqual([
+        '-y',
+        '--scope',
+        '@p-json',
+        '--examples',
+        'lib,cli,web',
+        '--json',
+        '--',
+        'p-json',
+      ]);
+      expect(realpathSync(object.retry.cwd)).toBe(realpathSync(box.work));
       expect(object.left).not.toHaveProperty('temp');
       expect(existsSync(join(box.work, 'p-json'))).toBe(false);
       expect(leftovers('p-json')).toEqual([]);

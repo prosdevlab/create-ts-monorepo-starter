@@ -38,8 +38,10 @@ packages/cli/
 
 In the order a run touches them:
 
-- `cli.ts`: the bin entry. Calls `main` and sets `process.exitCode`; it never calls `process.exit()`, so output flushes.
-  An error nothing caught goes to `crashed`.
+- `cli.ts`: the bin entry; it only calls `start`.
+- `start.ts`: calls `main` and sets `process.exitCode`; it never calls `process.exit()`, so output flushes. An error
+  nothing caught goes to `crashed`. Under `--json`, a failed write to stderr is ignored, so a reader that goes away
+  can't crash the run before stdout gets its object.
 - `main.ts`: `execute` parses the arguments, asks the questions when interactive, builds the plan, calls `run` and returns an
   `Outcome`; `main` prints it and returns its exit code. Exit codes: 0 done, 1 failure, 2 usage error, 3 toolchain (pnpm needs fixing, nothing created),
   4 install failed, 130 interrupted. `--check` runs only the pnpm check.

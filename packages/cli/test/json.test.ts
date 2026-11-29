@@ -108,12 +108,24 @@ describe('toJson', () => {
       warnings: [warning],
       left: { target: 'complete', backup },
     });
-    expect(object).toMatchObject({
-      project: { path: target, folder: '../work/my-tools' },
+    expect(object).toStrictEqual({
+      schemaVersion: 1,
+      cli,
+      ok: true,
+      kind: 'created',
+      project: {
+        path: target,
+        folder: '../work/my-tools',
+        name: 'my-tools',
+        scope: '@my-tools',
+        examples: { kept: ['lib', 'cli'], removed: ['web'] },
+      },
+      git: 'committed',
       install: { ran: false, seconds: 0 },
       pnpm: { found: null, pinned },
       left: { target: 'complete', backup },
       warnings: [warning],
+      checklist: CHECKLIST,
       next: [
         { argv: ['npm', 'install', '-g', 'pnpm'], cwd: target },
         { argv: ['pnpm', 'install'], cwd: target },
@@ -121,6 +133,18 @@ describe('toJson', () => {
         { argv: ['pnpm', 'test'], cwd: target },
       ],
     });
+  });
+
+  it('reports 0 install seconds when nothing was installed, whatever the result says', () => {
+    const object = json({
+      ok: true,
+      kind: 'created',
+      plan: plan({ install: false }),
+      result: result({ installed: false, seconds: 7 }),
+      warnings: [],
+      left: { target: 'complete' },
+    });
+    expect(object).toMatchObject({ install: { ran: false, seconds: 0 } });
   });
 
   it('maps --check, ready and without pnpm', () => {

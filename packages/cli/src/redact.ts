@@ -1,27 +1,41 @@
 /**
  * Removes credentials from a line of pnpm's or git's output before it is printed or reported:
- * the password in `scheme://user:pass@`, a URL's user when it has no password (often a token, as
- * in `https://<token>@github.com`), the value of npmrc's auth keys and of an Authorization
- * header, and whole tokens shaped like npm's and GitHub's. A credential in another shape isn't
- * caught.
+ * a URL's user and password (the user is often the token itself, as in `https://<token>@github.com`
+ * or `https://<token>:x-oauth-basic@github.com`), the value of npmrc's auth keys and of an
+ * Authorization header, in text or JSON form, and whole tokens shaped like npm's, GitHub's and
+ * GitLab's. A credential in another shape isn't caught.
  */
 const PATTERNS: [RegExp, string][] = [
-  // scheme://user:password@host: keep the user (possibly empty), hide the password.
-  [/(\b[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:)[^\s@/]+@/gi, '$1***@'],
-  // scheme://user@host with no password: the user is often the token itself, so hide it.
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s:/@]+@/gi, '$1***@'],
+  // scheme://user:password@host, scheme://user@host and scheme://:password@host. The scheme is
+  // bounded so a long run of letters and dots can't make the match quadratic. A `/` ends the
+  // match: `https://registry.example/@scope/pkg` has no user.
+  [/(\b[a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@]+@/gi, '$1***@'],
   // npmrc keys, often printed with their registry prefix: //r.example/:_authToken=...
   [/(_authToken|_auth|_password)(\s*=\s*)("?)[^\s"]+\3/g, '$1$2$3***$3'],
-  [/(Authorization:\s*(?:Bearer|Basic|token)\s+)\S+/gi, '$1***'],
+  // `Authorization: Bearer x`, and the JSON form `"authorization":"Bearer x"`.
+  [/(authorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|token)\s+)[^\s"',}]+/gi, '$1***'],
   [/\bnpm_[A-Za-z0-9]{36}\b/g, '***'],
   // GitHub's personal (ghp_), OAuth (gho_), user-to-server (ghu_), server (ghs_) and refresh (ghr_).
   [/\bgh[pousr]_[A-Za-z0-9]{36}\b/g, '***'],
   [/\bgithub_pat_[A-Za-z0-9_]{82}\b/g, '***'],
+  [/\bglpat-[A-Za-z0-9_-]{20,}/g, '***'],
 ];
+
+/** Longer lines are cut: a minified bundle on one line says nothing a person can read. */
+const LONGEST = 2000;
+
+/**
+ * A line cut to `LONGEST` characters, without the word the cut went through: a token cut in two
+ * no longer matches its pattern, so its first half must not be shown.
+ */
+function cut(line: string): string {
+  if (line.length <= LONGEST) return line;
+  return `${line.slice(0, LONGEST).replace(/\S*$/, '')}…`;
+}
 
 export function redact(line: string): string {
   return PATTERNS.reduce(
     (text, [pattern, replacement]) => text.replace(pattern, replacement),
-    line
+    cut(line)
   );
 }

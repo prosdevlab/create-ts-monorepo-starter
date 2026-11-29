@@ -591,11 +591,7 @@ packages:
       'GET https://ada:hunter2@r.example/x\n//r.example/:_authToken=abc123\nERR_PNPM_FETCH';
     const exec$ = exec({ 'pnpm install': { code: 1, stderr } });
     const { calls, outcome } = await outcomeOf(runDeps({ exec: exec$ }));
-    const shown = [
-      'GET https://ada:***@r.example/x',
-      '//r.example/:_authToken=***',
-      'ERR_PNPM_FETCH',
-    ];
+    const shown = ['GET https://***@r.example/x', '//r.example/:_authToken=***', 'ERR_PNPM_FETCH'];
     expect(calls.join('\n')).not.toMatch(/hunter2|abc123/);
     expect(outcome).toMatchObject({
       ok: false,
@@ -630,12 +626,12 @@ packages:
         {
           code: 'git-failed',
           title: "Couldn't initialize git",
-          lines: ['fatal: https://ada:***@r.example'],
+          lines: ['fatal: https://***@r.example'],
           fixes: [],
         },
       ],
     });
-    expect(calls).toContain("warn: Couldn't initialize git | fatal: https://ada:***@r.example");
+    expect(calls).toContain("warn: Couldn't initialize git | fatal: https://***@r.example");
   });
 
   it('has no warnings for a clean run', async () => {
@@ -1063,7 +1059,20 @@ packages:
         ok: false,
         error: { code: 'interrupted' },
         left: { target: 'missing' },
-        retry: { argv: expect.arrayContaining(['--json']), cwd },
+        retry: {
+          argv: [
+            '-y',
+            '--scope',
+            '@my-tools',
+            '--examples',
+            'lib,cli,web',
+            '--no-git',
+            '--json',
+            '--',
+            'my-tools',
+          ],
+          cwd,
+        },
       });
       expect(order[1]).toBe('exit 130');
     });
@@ -1384,6 +1393,30 @@ describe('the command-level interrupt', () => {
     expect(settled()).toBe(false);
   });
 
+  it('starts no command after the signal', async () => {
+    const { deps, log, fire } = signals();
+    let fired = false;
+    const late: string[] = [];
+    const exec: Exec = async (cmd, args) => {
+      if (fired) late.push([cmd, ...args].join(' '));
+      return { code: 0, stdout: '', stderr: '' };
+    };
+    const { ui } = recordingUi();
+    // --check prints its intro, then runs pnpm --version: a command not yet started.
+    const firing: Ui = {
+      ...ui,
+      intro: () => {
+        ui.intro();
+        fired = true;
+        fire();
+      },
+    };
+    void main(['--check'], { cwd, ui: firing, exec, interruptDeps: deps });
+    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(late).toEqual([]);
+  });
+
   it('right before run(): run never starts', async () => {
     const { deps, log, fire } = signals();
     const exec: Exec = async () => ({ code: 0, stdout: '', stderr: '' });
@@ -1460,5 +1493,39 @@ describe('the command-level interrupt', () => {
     expect(process.exitCode).toBe(TOOLCHAIN);
     expect(log).toEqual([`exit ${TOOLCHAIN}`]);
     expect(calls).toEqual(printed);
+  });
+
+  it('after printing the outcome threw, a signal exits with the crash path code', async () => {
+    const { deps, log, fire } = signals();
+    const exec: Exec = async () => ({ code: 0, stdout: '9.15.9\n', stderr: '' });
+    const { ui } = recordingUi();
+    expect(await main(['--check'], { cwd, ui, exec, interruptDeps: deps })).toBe(TOOLCHAIN);
+    // What the crash path sets when main rejects after the outcome was settled.
+    process.exitCode = 1;
+    fire();
+    expect(log).toEqual(['exit 1']);
+  });
+
+  it('when the command throws, a signal while the crash prints exits 1, printing nothing', async () => {
+    const { deps, log, fire } = signals();
+    const lines: string[] = [];
+    const ui: Ui = {
+      ...recordingUi().ui,
+      intro: () => {
+        throw new Error('boom');
+      },
+    };
+    await expect(
+      main(['my-tools', '-y', '--json'], {
+        cwd,
+        ui,
+        interruptDeps: deps,
+        emit: (line) => lines.push(line),
+      })
+    ).rejects.toThrow('boom');
+    fire();
+    await new Promise((done) => setTimeout(done, 20));
+    expect(log).toEqual(['exit 1']);
+    expect(lines).toEqual([]);
   });
 });

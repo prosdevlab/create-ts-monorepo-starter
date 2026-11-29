@@ -80,6 +80,23 @@ describe('renderText', () => {
     }
   });
 
+  it('quotes the arguments a shell would expand: % for cmd, a leading = for zsh', () => {
+    const failed = (folder: string, platform: NodeJS.Platform) => {
+      const { calls, ui } = recording();
+      const retry = { argv: ['-y', '--force', '--', folder], cwd: '/w' };
+      const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
+      renderText({ ok: false, error, retry }, ui, platform);
+      return calls[0] ?? '';
+    };
+    expect(failed('=node', 'darwin')).toMatch(/ -- '=node'$/);
+    expect(failed('%HOME%', 'linux')).toMatch(/ -- '%HOME%'$/);
+    expect(failed('a=b', 'linux')).toMatch(/ -- 'a=b'$/);
+    // cmd expands %VAR% and !VAR! even inside double quotes, so Windows gets no line at all.
+    expect(failed('%USERPROFILE%', 'win32')).toBe('fail: T');
+    expect(failed('wow!', 'win32')).toBe('fail: T');
+    expect(failed('my tools', 'win32')).toMatch(/ -- "my tools"$/);
+  });
+
   it('adds no retry line without a retry, or for the pnpm failures that already say how', () => {
     const retry = { argv: ['-y', '--', 'x'], cwd: '/w' };
     const none = recording();

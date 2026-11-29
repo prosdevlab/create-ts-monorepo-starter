@@ -61,6 +61,16 @@ describe('writeAll', () => {
   });
 });
 
+describe('emitter', () => {
+  it('counts a write that threw as written, so the crash path adds no second object', () => {
+    const out = emitter(() => {
+      throw new Error('EBADF');
+    });
+    expect(() => out.emit('{"ok":true}\n')).toThrow('EBADF');
+    expect(out.emitted()).toBe(true);
+  });
+});
+
 describe('crashed', () => {
   const recording = () => {
     const lines: string[] = [];

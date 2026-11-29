@@ -138,7 +138,7 @@ Every object has `schemaVersion`, `ok`, `kind` (`created`, `checked`, `version` 
 - **A failure** (`ok: false`, `kind: "failed"`) has an `error` whose `code` says what failed: `usage`,
   `target-not-empty`, `cancelled`, `pnpm-too-old`, `pnpm-switch-failed`, `install-failed`, `lockfile-changed`,
   `backup-failed`, `move-failed`, `interrupted` or `unexpected`. `install-failed` adds `output`, the last 20 lines of
-  pnpm's output with credentials removed. The pnpm failures add `required` and `found` versions.
+  pnpm's output with credentials removed, each cut to 2,000 characters. The pnpm failures add `required` and `found` versions.
 - **`left`** says what the run left on disk: `target` (the folder: `missing`, `empty`, `unchanged`, `partial`,
   `complete`, `split` or `unknown`), and `backup` and `temp` when those folders exist. `running: true` means pnpm may
   still be running. `left` is absent when the run never reached the disk.

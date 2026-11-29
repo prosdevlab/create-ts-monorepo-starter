@@ -86,6 +86,8 @@ export interface RunDeps {
   interruptDeps?: InterruptDeps;
   /** The folder the user's shell stands in; a backup never renames it. */
   cwd?: string;
+  /** Milliseconds, for timing the install: `performance.now`. */
+  clock?: () => number;
   /** A synchronous read of one path; `leftBehind` reads the disk through it. */
   probe?: (path: string) => Probe;
   /** Called with the interrupted outcome `report` printed, before the process exits. */
@@ -372,7 +374,8 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       );
     }
     const using = pnpm.kind === 'ok' ? ` with pnpm ${pin}` : '';
-    const started = performance.now();
+    const clock = deps.clock ?? (() => performance.now());
+    const started = clock();
     ui.start(plan.install ? `Installing dependencies${using}` : 'Updating the lockfile');
     let output: Awaited<ReturnType<Exec>>;
     try {
@@ -380,7 +383,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     } finally {
       ui.stop();
     }
-    const seconds = Math.round((performance.now() - started) / 1000);
+    const seconds = Math.round((clock() - started) / 1000);
     if (output.code !== 0) {
       const tail = lastLines(output);
       throw new RunError(

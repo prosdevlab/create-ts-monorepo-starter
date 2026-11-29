@@ -1,10 +1,11 @@
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -243,6 +244,24 @@ describe('cli --json', () => {
     expect(result.stderr).not.toContain(HINT);
   }, 60_000);
 
+  it('created, with the stderr reader gone: the object still arrives and nothing is left', async () => {
+    fakePnpm();
+    const child = spawn(process.execPath, [bin, 'proj', '--no-install', '--json'], {
+      cwd: root,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child.stderr.destroy();
+    let stdout = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    const status = await new Promise((done) => child.on('close', done));
+    expect(status).toBe(0);
+    expect(object(stdout)).toMatchObject({ ok: true, kind: 'created' });
+    expect(readdirSync(root).filter((name) => name.includes('.tmp-'))).toEqual([]);
+  }, 60_000);
+
   it('checked', () => {
     fakePnpm();
     const result = cli(['--check', '--json']);
@@ -269,12 +288,25 @@ describe('cli --json', () => {
     fakePnpm('12.15.0', true);
     const result = cli(['proj', '-y', '--no-git', '--json']);
     expect(result.status).toBe(4);
-    expect(object(result.stdout)).toMatchObject({
+    const failed = object(result.stdout);
+    expect(failed).toMatchObject({
       ok: false,
       error: { code: 'install-failed', output: ['ERR_PNPM_FETCH network down'] },
       left: { target: 'missing' },
-      retry: { argv: expect.arrayContaining(['--json', '--', 'proj']) },
     });
+    expect(failed.retry.argv).toStrictEqual([
+      '-y',
+      '--scope',
+      '@proj',
+      '--examples',
+      'lib,cli,web',
+      '--no-git',
+      '--json',
+      '--',
+      'proj',
+    ]);
+    // The folder the child resolved against; its spelling can differ (macOS /private/var).
+    expect(realpathSync(failed.retry.cwd)).toBe(realpathSync(root));
     expect(readdirSync(root)).not.toContain('proj');
   }, 60_000);
 

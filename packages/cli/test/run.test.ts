@@ -246,6 +246,23 @@ describe('run', () => {
     expect(ui.calls).toContain('start: Updating the lockfile');
   });
 
+  it('times only a real install: the lockfile-only update reports 0 seconds', async () => {
+    // Each read of the clock is 9 s after the last.
+    const clock = () => {
+      let now = 0;
+      return () => (now += 9000);
+    };
+    const installed = await run(plan(), recordingUi(), deps({ clock: clock() }));
+    expect(installed.seconds).toBe(9);
+    rmSync(join(root, 'my-tools'), { recursive: true });
+    const lockfileOnly = await run(
+      plan({ install: false }),
+      recordingUi(),
+      deps({ clock: clock() })
+    );
+    expect(lockfileOnly.seconds).toBe(0);
+  });
+
   it('skips git inside an existing repository, and with git off', async () => {
     const exec = fakeExec({ 'git rev-parse': { code: 0, stdout: 'true\n' } });
     const inside = await run(plan(), recordingUi(), deps({ exec }));
@@ -268,12 +285,28 @@ describe('run', () => {
       deps({ exec: fakeExec({ 'git init': { code: 127 } }) })
     );
     expect(noGit.git).toBe('no-git');
+    expect(noGit.warnings).toStrictEqual([
+      {
+        code: 'git-missing',
+        title: "git isn't installed",
+        lines: ['The project has no git repository.'],
+        fixes: [],
+      },
+    ]);
 
     rmSync(join(root, 'my-tools'), { recursive: true });
     const ui = recordingUi();
     const exec = fakeExec({ 'git config user.email': { code: 1 } });
     const noIdentity = await run(plan(), ui, deps({ exec }));
     expect(noIdentity.git).toBe('no-identity');
+    expect(noIdentity.warnings).toStrictEqual([
+      {
+        code: 'git-no-identity',
+        title: 'Initialized git without a commit',
+        lines: ['git has no user.name or user.email, so the files are staged but not committed.'],
+        fixes: [],
+      },
+    ]);
     expect(ui.calls).toContainEqual(
       expect.stringMatching(/^warn: Initialized git without a commit/)
     );
@@ -286,11 +319,33 @@ describe('run', () => {
     });
     const result = await run(plan(), ui, deps({ exec }));
     expect(result.git).toBe('failed');
+    expect(result.warnings).toStrictEqual([
+      {
+        code: 'commit-failed',
+        title: "Couldn't make the first commit",
+        lines: [
+          expect.stringContaining('gpg failed'),
+          'The repository is initialized: commit the files yourself.',
+        ],
+        fixes: [],
+      },
+    ]);
     expect(ui.calls).toContainEqual(
       expect.stringMatching(/^warn: Couldn't make the first commit \| .*gpg failed/)
     );
     expect(leftovers()).toEqual(['my-tools']);
     expect(log.at(-1)).toBe('unregister');
+  });
+
+  it("removes credentials from git's error when the commit fails", async () => {
+    const ui = recordingUi();
+    const exec = fakeExec({
+      'git commit': { code: 1, stderr: 'fatal: https://ada:hunter2@r.example refused' },
+    });
+    const result = await run(plan(), ui, deps({ exec }));
+    expect(JSON.stringify(result.warnings)).not.toContain('hunter2');
+    expect(result.warnings[0]?.lines[0]).toContain('https://***@r.example');
+    expect(ui.calls.join('\n')).not.toContain('hunter2');
   });
 
   it('warns and continues without git when git init fails', async () => {

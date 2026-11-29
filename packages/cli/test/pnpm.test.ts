@@ -187,7 +187,7 @@ describe('switchFailure', () => {
   it('removes credentials from the pnpm lines it quotes', () => {
     const output = 'GET https://ada:hunter2@r.example/pnpm failed\n_authToken=abc123';
     expect(switchFailure('pnpm@12.15.0', '10.28.0', output).lines.slice(0, 2)).toEqual([
-      'pnpm: GET https://ada:***@r.example/pnpm failed',
+      'pnpm: GET https://***@r.example/pnpm failed',
       'pnpm: _authToken=***',
     ]);
   });

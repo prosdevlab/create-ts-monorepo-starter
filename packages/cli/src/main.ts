@@ -113,8 +113,10 @@ export interface MainIo {
   stdoutIsTTY?: boolean;
 }
 
-/** Shows an outcome: the text on the Ui, and under `--json` the object on stdout. */
-/** The object first: if the text then throws, an interrupt's `process.exit` still leaves one. */
+/**
+ * Shows an outcome: under `--json` the object on stdout, then the text on the Ui. The object comes
+ * first, so if the text throws, an interrupt's `process.exit` still leaves one.
+ */
 function print(outcome: Outcome, ui: Ui, json: boolean, emit: MainIo['emit']): void {
   if (json) (emit ?? writeAll)(jsonLine(outcome));
   renderText(outcome, ui);
@@ -268,8 +270,11 @@ function guard(ui: Ui, io: MainIo, report: (outcome: Outcome) => void): Guard {
   // with the outcome's code, because the run is over.
   on(() => {
     if (code === undefined) return;
-    process.exitCode = code;
-    exit(code, { removed: true, stopped: true });
+    // A failing code set since (the crash path's 1, when printing the outcome threw) wins.
+    const set = process.exitCode;
+    const status = typeof set === 'number' && set !== 0 ? set : code;
+    process.exitCode = status;
+    exit(status, { removed: true, stopped: true });
   });
   return {
     // Not async: a command that throws synchronously still throws, as it would unwrapped.
@@ -313,7 +318,14 @@ export async function execute(argv: string[], io: MainIo = {}): Promise<Outcome>
   // Invariant: no `await` that waits on I/O between `run()` settling and this point, nor between
   // here and `main` printing. A signal is handled only between event-loop turns, so none can be
   // handled after the outcome is decided and before `settle` makes the handler keep its code.
-  const outcome = await command(options, { ...io, ui }, g);
+  let outcome: Outcome;
+  try {
+    outcome = await command(options, { ...io, ui }, g);
+  } catch (error) {
+    // The crash path prints this one; a signal from here on must not print a second object.
+    g.settle({ ok: false, error: { code: 'unexpected', title: '', lines: [], fixes: [] } });
+    throw error;
+  }
   if (g.interrupted()) return never;
   g.settle(outcome);
   return outcome;

@@ -2,8 +2,15 @@ import { CliError, codeOf, type Failure, type Outcome } from './outcome.js';
 import { cliVersion, pnpmSpec } from './template.js';
 import { CANCELLED, CancelledError, shellQuote, type Ui } from './ui.js';
 
-/** An argument as a shell reads it: `@scope` and `lib,cli` need no quotes; anything else goes to `shellQuote`. */
-const quoteArg = (arg: string) => (/^[\w@%+=:,./-]+$/.test(arg) ? arg : shellQuote(arg));
+/**
+ * An argument as a shell reads it: `@scope` and `lib,cli` need no quotes; anything else goes to
+ * `shellQuote`. `%` (cmd's variables) and `=` (zsh expands `=cmd` to a path) are quoted.
+ */
+const quoteArg = (arg: string, platform: NodeJS.Platform) =>
+  /^[\w@+:,./-]+$/.test(arg) ? arg : shellQuote(arg, platform);
+
+/** cmd expands `%VAR%` and, with delayed expansion, `!VAR!`, even inside double quotes. */
+const cmdUnsafe = (arg: string) => /[%!]/.test(arg);
 
 /** The failures whose text gains a retry line; the pnpm ones already say "run this command again". */
 const RETRY_LINE: ReadonlySet<string> = new Set(['install-failed', 'interrupted']);
@@ -37,18 +44,25 @@ export function usageFailure(message: string): Outcome {
 }
 
 /** Prints an outcome as text. */
-export function renderText(outcome: Outcome, ui: Ui): void {
+export function renderText(
+  outcome: Outcome,
+  ui: Ui,
+  platform: NodeJS.Platform = process.platform
+): void {
   if (!outcome.ok) {
     const { code, title, lines } = outcome.error;
     if (code === 'usage') {
       process.stderr.write(`${[title, ...lines].join('\n')}\n`);
       return;
     }
-    const retry = outcome.retry && RETRY_LINE.has(code) ? outcome.retry : undefined;
+    // A pasted line that names another folder could move it aside with --force, so on Windows an
+    // argument cmd can't quote gets no line. The --json retry, an argument array, still has it.
+    const pastable = outcome.retry && !(platform === 'win32' && outcome.retry.argv.some(cmdUnsafe));
+    const retry = outcome.retry && pastable && RETRY_LINE.has(code) ? outcome.retry : undefined;
     // npm comes with Node, so this runs whichever launcher started the CLI; the exact version
     // runs the same CLI and template again.
     const launcher = ['npm', 'exec', '--yes', `create-ts-monorepo-starter@${cliVersion()}`, '--'];
-    const command = retry && [...launcher, ...retry.argv.map(quoteArg)];
+    const command = retry && [...launcher, ...retry.argv.map((arg) => quoteArg(arg, platform))];
     ui.fail(title, command ? [...lines, `Retry: ${command.join(' ')}`] : lines);
     return;
   }
