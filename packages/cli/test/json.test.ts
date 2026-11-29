@@ -1,6 +1,6 @@
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { crashJson, SCHEMA_VERSION, toJson, versionJson } from '../src/json';
+import { crashJson, jsonLine, SCHEMA_VERSION, toJson, versionJson } from '../src/json';
 import type { Outcome } from '../src/outcome';
 import type { RunPlan, RunResult } from '../src/run';
 import { cliVersion, pnpmSpec, templateVersion } from '../src/template';
@@ -219,5 +219,44 @@ describe('versionJson and crashJson', () => {
       error: { code: 'unexpected', title: 'boom', lines: ['at line 2'], fixes: [] },
     });
     expect(SCHEMA_VERSION).toBe(1);
+  });
+
+  it('gives an error with an empty message a title', () => {
+    expect(crashJson(new Error(''))).toMatchObject({ error: { title: 'Something went wrong' } });
+    expect(crashJson('')).toMatchObject({ error: { title: 'Something went wrong' } });
+  });
+});
+
+describe('jsonLine', () => {
+  it('prints the object as one line', () => {
+    const line = jsonLine({ ok: true, kind: 'checked', pnpm: { kind: 'none' }, warnings: [] });
+    expect(line.endsWith('}\n')).toBe(true);
+    expect(line.indexOf('\n')).toBe(line.length - 1);
+  });
+
+  it("prints a failure whose object can't be built with its own code and title", () => {
+    // Lines that aren't an array make toJson throw.
+    const broken = {
+      ok: false,
+      error: { code: 'interrupted', title: 'Cancelled.', lines: undefined, fixes: [] },
+    } as unknown as Outcome;
+    expect(() => toJson(broken)).toThrow();
+    expect(JSON.parse(jsonLine(broken))).toStrictEqual({
+      schemaVersion: 1,
+      cli,
+      ok: false,
+      kind: 'failed',
+      error: { code: 'interrupted', title: 'Cancelled.', lines: [], fixes: [] },
+    });
+  });
+
+  it("throws for a success whose object can't be built, so the crash path prints ok: false", () => {
+    const broken = {
+      ok: true,
+      kind: 'checked',
+      pnpm: undefined,
+      warnings: [],
+    } as unknown as Outcome;
+    expect(() => jsonLine(broken)).toThrow();
   });
 });

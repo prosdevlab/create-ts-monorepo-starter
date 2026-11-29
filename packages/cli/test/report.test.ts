@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Outcome } from '../src/outcome';
 import { tooOld } from '../src/pnpm';
 import { failureFrom, renderText, usageFailure } from '../src/report';
-import { pnpmSpec } from '../src/template';
+import { cliVersion, pnpmSpec } from '../src/template';
 import { CancelledError, shellQuote, type Ui } from '../src/ui';
 
 afterEach(() => vi.restoreAllMocks());
@@ -29,6 +29,10 @@ describe('failureFrom', () => {
     });
   });
 
+  it('gives an error with an empty message a title', () => {
+    expect(failureFrom(new Error(''))).toMatchObject({ title: 'Something went wrong', lines: [] });
+  });
+
   it('splits any other message, the first line as the title', () => {
     expect(failureFrom(new Error('a\nb\nc'))).toEqual({
       code: 'unexpected',
@@ -37,7 +41,6 @@ describe('failureFrom', () => {
       fixes: [],
     });
     expect(failureFrom('text')).toMatchObject({ title: 'text', lines: [] });
-    expect(failureFrom(new Error(''))).toMatchObject({ title: '', lines: [] });
   });
 
   it('prints a cancelled prompt as the cancelled message', () => {
@@ -72,7 +75,7 @@ describe('renderText', () => {
       const { calls, ui } = recording();
       renderText({ ok: false, error: { code, title: 'T', lines: ['l'], fixes: [] }, retry }, ui);
       expect(calls).toEqual([
-        `fail: T | l | Retry: create-ts-monorepo-starter -y --scope @a --examples lib,cli -- ${shellQuote('my tools')}`,
+        `fail: T | l | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @a --examples lib,cli -- ${shellQuote('my tools')}`,
       ]);
     }
   });

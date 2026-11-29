@@ -8,7 +8,7 @@ import { execute, HINT, type MainIo, main, TOOLCHAIN } from '../src/main';
 import { exitCode, type Outcome } from '../src/outcome';
 import type { Exec } from '../src/pnpm';
 import type { RunDeps } from '../src/run';
-import { pnpmSpec } from '../src/template';
+import { cliVersion, pnpmSpec } from '../src/template';
 import { helpText, type Prompts, type Ui } from '../src/ui';
 import { backUp, type InterruptDeps, moveIntoPlace } from '../src/workspace';
 
@@ -502,7 +502,7 @@ packages:
       'step: Created my-tools | @my-tools/lib, @my-tools/shared, @my-tools/cli, @my-tools/web',
       'start: Installing dependencies with pnpm 12.15.0',
       'stop',
-      "fail: Couldn't install dependencies (pnpm exited with 1) | ERR_PNPM_FETCH | network down | Retry: create-ts-monorepo-starter -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools",
+      `fail: Couldn't install dependencies (pnpm exited with 1) | ERR_PNPM_FETCH | network down | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools`,
     ]);
     expect(readdirSync(cwd).filter((name) => name.includes('.tmp-'))).toEqual([]);
   });
@@ -568,7 +568,7 @@ packages:
         },
       });
       expect(calls.filter((call) => call.startsWith('fail:'))).toEqual([
-        'fail: Cancelled. Nothing was written. | Retry: create-ts-monorepo-starter -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools',
+        `fail: Cancelled. Nothing was written. | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools`,
       ]);
       expect(process.exit).toHaveBeenCalledWith(130);
     });
@@ -608,7 +608,7 @@ packages:
     const exec$ = exec({ 'pnpm install': { code: 1, stderr: '_authToken=abc123' } });
     const { calls } = await go(runDeps({ exec: exec$ }));
     expect(calls.at(-1)).toBe(
-      "fail: Couldn't install dependencies (pnpm exited with 1) | _authToken=*** | Retry: create-ts-monorepo-starter -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools"
+      `fail: Couldn't install dependencies (pnpm exited with 1) | _authToken=*** | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools`
     );
   });
 
@@ -752,14 +752,14 @@ packages:
     expect(calls).toEqual(['intro', 'fail: first | second | third']);
   });
 
-  it('prints an empty title for an error with an empty message', async () => {
-    // The 'Something went wrong' default never applies: ''.split('\n') is [''], not [].
+  it('prints a title for an error with an empty message', async () => {
+    // ''.split('\n') is [''], not []: the empty first line still gets the default.
     const boom: RunDeps['generate'] = async () => {
       throw new Error('');
     };
     const { calls, code } = await go(runDeps({ generate: boom }));
     expect(code).toBe(1);
-    expect(calls).toEqual(['intro', 'fail: ']);
+    expect(calls).toEqual(['intro', 'fail: Something went wrong']);
   });
 
   it('prints a thrown string as it is', async () => {
@@ -1067,6 +1067,40 @@ packages:
       });
       expect(order[1]).toBe('exit 130');
     });
+
+    it('an interrupt during the run writes its object even when the text after it throws', async () => {
+      const order: string[] = [];
+      vi.spyOn(process, 'exit').mockImplementation(((code: number) => {
+        order.push(`exit ${code}`);
+      }) as never);
+      type Exit = (code: number, outcome: { removed: boolean; stopped: boolean }) => void;
+      let exit: Exit | undefined;
+      const deps = runDeps({
+        onInterrupt: (_temp, options) => {
+          exit = options?.exit;
+          return () => undefined;
+        },
+        generate: () => {
+          exit?.(130, { removed: true, stopped: true });
+          return new Promise<never>(() => undefined);
+        },
+      });
+      const ui: Ui = {
+        ...recordingUi().ui,
+        fail: () => {
+          throw new Error('stderr is gone');
+        },
+      };
+      void main(['my-tools', '-y', '--no-git', '--json'], {
+        cwd,
+        ui,
+        runDeps: deps,
+        emit: (line) => order.push(line),
+      });
+      await vi.waitFor(() => expect(order).toContain('exit 130'));
+      expect(order).toHaveLength(2);
+      expect(JSON.parse(order[0] ?? '')).toMatchObject({ error: { code: 'interrupted' } });
+    });
   });
 
   describe('the --json hint', () => {
@@ -1276,6 +1310,32 @@ describe('the command-level interrupt', () => {
     expect(log.indexOf(lines[0] ?? '')).toBeLessThan(log.indexOf('exit 130'));
   });
 
+  it('under --json, writes the object even when the text after it throws', async () => {
+    const { deps, log, fire } = signals();
+    const exec: Exec = async (_cmd, _args, { cwd: at }) => {
+      if (!isScratch(at)) return { code: 0, stdout: '10.28.0\n', stderr: '' };
+      fire();
+      return { code: 1, stdout: '', stderr: 'killed' };
+    };
+    const ui: Ui = {
+      ...recordingUi().ui,
+      fail: () => {
+        throw new Error('stderr is gone');
+      },
+    };
+    void main(['--check', '--json'], {
+      cwd,
+      ui,
+      exec,
+      interruptDeps: deps,
+      emit: (line) => log.push(line),
+    });
+    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    const lines = log.filter((entry) => entry.startsWith('{'));
+    expect(lines).toHaveLength(1);
+    expect(JSON.parse(lines[0] ?? '')).toMatchObject({ error: { code: 'interrupted' } });
+  });
+
   it('while reading the git identity: the same, and run never starts', async () => {
     const { deps, log, fire } = signals();
     // Both reads start together; firing on the second lets the first one's result arrive after
@@ -1386,7 +1446,7 @@ describe('the command-level interrupt', () => {
     expect(calls.join('\n')).not.toContain('Cancelled');
   });
 
-  it('after the outcome is printed, a signal only keeps its exit code', async () => {
+  it('after the outcome is printed, a signal exits with its exit code, printing nothing', async () => {
     const { deps, log, fire, handlers } = signals();
     const exec: Exec = async () => ({ code: 0, stdout: '9.15.9\n', stderr: '' });
     const { calls, ui } = recordingUi();
@@ -1398,7 +1458,7 @@ describe('the command-level interrupt', () => {
     fire();
     await new Promise((done) => setTimeout(done, 20));
     expect(process.exitCode).toBe(TOOLCHAIN);
-    expect(log).toEqual([]);
+    expect(log).toEqual([`exit ${TOOLCHAIN}`]);
     expect(calls).toEqual(printed);
   });
 });

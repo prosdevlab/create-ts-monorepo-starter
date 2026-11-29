@@ -167,11 +167,36 @@ export function crashJson(thrown: unknown): JsonResult {
     };
   }
   const message = thrown instanceof Error ? thrown.message : String(thrown);
-  const [title = 'Something went wrong', ...lines] = message.split('\n');
+  const [first, ...lines] = message.split('\n');
+  // An empty message splits into [''], so an empty first line needs the fallback too.
+  const title = first || 'Something went wrong';
   return {
     ...head,
     ok: false,
     kind: 'failed',
     error: { code: 'unexpected', title, lines, fixes: [] },
   };
+}
+
+/**
+ * The line `--json` prints for an outcome. When a failure's object can't be built, it still prints
+ * one with the failure's own code and title, so an interrupt never leaves stdout empty and the
+ * code still matches the exit code. A success whose object can't be built throws: the crash path
+ * then prints its object and exits 1, so `ok` never disagrees with the exit code.
+ */
+export function jsonLine(outcome: Outcome): string {
+  try {
+    return `${JSON.stringify(toJson(outcome))}\n`;
+  } catch (error) {
+    if (outcome.ok) throw error;
+    const { schemaVersion, cli } = crashJson(error);
+    const fallback: JsonResult = {
+      schemaVersion,
+      cli,
+      ok: false,
+      kind: 'failed',
+      error: { code: outcome.error.code, title: String(outcome.error.title), lines: [], fixes: [] },
+    };
+    return `${JSON.stringify(fallback)}\n`;
+  }
 }

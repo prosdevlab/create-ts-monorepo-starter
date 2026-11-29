@@ -3,7 +3,7 @@ import { basename } from 'node:path';
 import { EXAMPLES, type Options, parseArgv, wantsJson } from './args.js';
 import { writeAll } from './emit.js';
 import { gitIdentity } from './git.js';
-import { toJson, versionJson } from './json.js';
+import { jsonLine, versionJson } from './json.js';
 import { defaultScope, NameError, normalizeScope, packageNameFromFolder } from './names.js';
 import { exitCode, FAILURE, type Left, type Outcome, type Problem, TOOLCHAIN } from './outcome.js';
 import { checkSwitch, defaultExec, detectPnpm, type Exec, ToolchainError, tooOld } from './pnpm.js';
@@ -114,9 +114,10 @@ export interface MainIo {
 }
 
 /** Shows an outcome: the text on the Ui, and under `--json` the object on stdout. */
+/** The object first: if the text then throws, an interrupt's `process.exit` still leaves one. */
 function print(outcome: Outcome, ui: Ui, json: boolean, emit: MainIo['emit']): void {
+  if (json) (emit ?? writeAll)(jsonLine(outcome));
   renderText(outcome, ui);
-  if (json) (emit ?? writeAll)(`${JSON.stringify(toJson(outcome))}\n`);
 }
 
 export const HINT = 'add --json for machine-readable output';
@@ -263,8 +264,12 @@ function guard(ui: Ui, io: MainIo, report: (outcome: Outcome) => void): Guard {
       }
     },
   });
+  // After the outcome: a signal still stops the process (a listener cancels Node's own exit), but
+  // with the outcome's code, because the run is over.
   on(() => {
-    if (code !== undefined) process.exitCode = code;
+    if (code === undefined) return;
+    process.exitCode = code;
+    exit(code, { removed: true, stopped: true });
   });
   return {
     // Not async: a command that throws synchronously still throws, as it would unwrapped.

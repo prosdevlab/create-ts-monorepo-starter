@@ -143,8 +143,9 @@ Every object has `schemaVersion`, `ok`, `kind` (`created`, `checked`, `version` 
   `complete`, `split` or `unknown`), and `backup` and `temp` when those folders exist. `running: true` means pnpm may
   still be running. `left` is absent when the run never reached the disk.
 - **`retry`** appears only when running the same command again is safe: the failure is one a retry can fix, and nothing
-  on disk changed. Its `argv` has no launcher: append it as is to `npm exec --yes create-ts-monorepo-starter@latest --`
-  or `pnpm dlx create-ts-monorepo-starter`, and run that in `retry.cwd`. A retry may carry `--force` when the folder was
+  on disk changed. Its `argv` has no launcher: append it as is to `npm exec --yes create-ts-monorepo-starter@<cli.version> --`
+  or `pnpm dlx create-ts-monorepo-starter@<cli.version>`, and run that in `retry.cwd`. `cli.version` is the
+  object's own, so the retry runs the same CLI and template. A retry may carry `--force` when the folder was
   to be replaced; nothing is deleted, the folder is moved aside.
 
 The exit codes are the [same as without `--json`](#exit-codes):

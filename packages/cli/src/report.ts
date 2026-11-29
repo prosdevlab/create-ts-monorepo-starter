@@ -1,5 +1,5 @@
 import { CliError, codeOf, type Failure, type Outcome } from './outcome.js';
-import { pnpmSpec } from './template.js';
+import { cliVersion, pnpmSpec } from './template.js';
 import { CANCELLED, CancelledError, shellQuote, type Ui } from './ui.js';
 
 /** An argument as a shell reads it: `@scope` and `lib,cli` need no quotes; anything else goes to `shellQuote`. */
@@ -24,9 +24,9 @@ export function failureFrom(error: unknown): Failure {
       ...(output && { output }),
     };
   }
-  const [title = 'Something went wrong', ...lines] = String(
-    error instanceof Error ? error.message : error
-  ).split('\n');
+  const [first, ...lines] = String(error instanceof Error ? error.message : error).split('\n');
+  // An empty message splits into [''], so an empty first line needs the fallback too.
+  const title = first || 'Something went wrong';
   return { code, title, lines, fixes: [] };
 }
 
@@ -45,7 +45,10 @@ export function renderText(outcome: Outcome, ui: Ui): void {
       return;
     }
     const retry = outcome.retry && RETRY_LINE.has(code) ? outcome.retry : undefined;
-    const command = retry && ['create-ts-monorepo-starter', ...retry.argv.map(quoteArg)];
+    // npm comes with Node, so this runs whichever launcher started the CLI; the exact version
+    // runs the same CLI and template again.
+    const launcher = ['npm', 'exec', '--yes', `create-ts-monorepo-starter@${cliVersion()}`, '--'];
+    const command = retry && [...launcher, ...retry.argv.map(quoteArg)];
     ui.fail(title, command ? [...lines, `Retry: ${command.join(' ')}`] : lines);
     return;
   }
