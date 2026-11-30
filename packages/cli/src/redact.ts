@@ -12,10 +12,13 @@ const PATTERNS: [RegExp, string][] = [
   // ends the match: `https://registry.example/@scope/pkg` has no user.
   [/(\b[a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]+@/gi, '$1***@'],
   // npmrc keys, often printed with their registry prefix (//r.example/:_authToken=...), also in
-  // JSON form ("_authToken": "...") and with a quote left open.
-  [/(_authToken|_auth|_password)("?\s*[:=]\s*"?)[^\s"]+/g, '$1$2***'],
-  // `Authorization: Bearer x`, and the JSON form `"authorization":"Bearer x"`.
-  [/(authorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|token)\s+)[^\s"',}]+/gi, '$1***'],
+  // JSON form ("_authToken": "..."), as Node prints an object ('_authToken': '...'), escaped
+  // inside a JSON string (\"_authToken\":\"...\"), with a quote left open, and as an environment
+  // variable (NPM_CONFIG__AUTHTOKEN=...).
+  [/(_authToken|_auth|_password)(\\?["']?\s*[:=]\s*\\?["']?)[^\s"'\\]+/gi, '$1$2***'],
+  // `Authorization: Bearer x`, and the JSON forms `"authorization":"Bearer x"` and
+  // `\"authorization\":\"Bearer x\"`.
+  [/(authorization\\?["']?\s*[:=]\s*\\?["']?(?:Bearer|Basic|token)\s+)[^\s"'\\,}]+/gi, '$1***'],
   [/\bnpm_[A-Za-z0-9]{36}\b/g, '***'],
   // GitHub's personal (ghp_), OAuth (gho_), user-to-server (ghu_), server (ghs_) and refresh (ghr_).
   [/\bgh[pousr]_[A-Za-z0-9]{36}\b/g, '***'],

@@ -46,7 +46,8 @@ In the order a run touches them:
   `Outcome`; `main` prints it and returns its exit code. Exit codes: 0 done, 1 failure, 2 usage error, 3 toolchain (pnpm needs fixing, nothing created),
   4 install failed, 130 interrupted. `--check` runs only the pnpm check.
 - `outcome.ts`: the `Outcome` of a run, the error codes, `exitCode` (the one place exit codes are decided) and `codeOf`.
-- `report.ts`: `renderText` prints an `Outcome` as text; `failureFrom` turns an error into a failure.
+- `report.ts`: `renderText` prints an `Outcome` as text, with the `Retry:` line (the folder as a full path; on Windows, no
+  line for an argument cmd can't quote); `failureFrom` turns an error into a failure.
 - `retry.ts`: `retryStep`, the command that runs a failed run again, offered only when the disk shows nothing changed.
 - `json.ts`: the `--json` contract: `JsonResult`, `toJson` (an explicit mapping from `Outcome`, so internal types never
   reach stdout), `SCHEMA_VERSION`, and the objects for `--version` and a crash. README "For agents" states the rules.
@@ -71,6 +72,7 @@ In the order a run touches them:
 - `pnpm.ts`: detects pnpm, checks before anything is generated that it can switch to the template's pnpm
   (`checkSwitch`; a failure is a `ToolchainError` whose lines say what to run), and picks the install command (pnpm, or `npm exec` with the template's pnpm when none is
   installed; pnpm older than 10.26 is refused). Runs child processes, and stops them and their children on interrupt.
+  `checkSwitch` reports its temporary folder through `onDir`, so an interrupt handler can remove it.
 - `lockfile.ts`: `assertLockfileSubset`. The install may remove lockfile entries but never add one.
 - `git.ts`: whether the folder is inside a repository, the git identity, init and the first commit.
 - `workspace.ts`: temporary and backup paths, the move into place, `onSignals`, and the interrupt handler (`onInterrupt`),
@@ -84,8 +86,9 @@ Each of these is tested. Don't change one without a test that shows the new beha
   (`.<name>.tmp-<hex>`, same volume so the final rename is atomic). An existing folder is moved aside only at the final
   step, and only with `--force` or a Yes; it's never deleted. On failure the temporary folder is removed.
 - **Interrupts leave nothing half-done.** SIGINT, SIGTERM and SIGHUP stop pnpm and everything it started (its process
-  group; `taskkill /T` on Windows), remove the temporary folder, and report what's left. Child processes run detached
-  for this reason.
+  group; `taskkill /T` on Windows), remove the temporary folder and `checkSwitch`'s folder, and report what's left.
+  Child processes run detached for this reason. Once a backup path is picked, a rename to it may still be in flight, so
+  a Ctrl-C then reports the target as `unknown`, never `unchanged`, and offers no retry.
 - **The installed lockfile is a subset of the template's.** Installs run with `--no-frozen-lockfile` (a `CI` variable
   would otherwise make every install fail), so `assertLockfileSubset` is the guard: a version the template didn't test
   never lands.

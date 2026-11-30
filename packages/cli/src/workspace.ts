@@ -128,8 +128,9 @@ export async function backUp(
     await move(target, candidate);
     return candidate;
   }
-  await mkdir(candidate);
+  // The path comes first: a Ctrl-C while mkdir is in flight must already know the folder may appear.
   deps.onPath?.(candidate);
+  await mkdir(candidate);
   const entries = await readdir(target);
   for (const [index, entry] of entries.entries()) {
     try {

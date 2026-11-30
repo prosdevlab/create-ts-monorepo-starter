@@ -115,11 +115,18 @@ export interface MainIo {
 
 /**
  * Shows an outcome: under `--json` the object on stdout, then the text on the Ui. The object comes
- * first, so if the text throws, an interrupt's `process.exit` still leaves one.
+ * first, so if the text throws, an interrupt's `process.exit` still leaves one. Under `--json` an
+ * error from the text is ignored: the object is out, and its `ok` must match the exit code.
  */
 function print(outcome: Outcome, ui: Ui, json: boolean, emit: MainIo['emit']): void {
-  if (json) (emit ?? writeAll)(jsonLine(outcome));
-  renderText(outcome, ui);
+  if (!json) {
+    renderText(outcome, ui);
+    return;
+  }
+  (emit ?? writeAll)(jsonLine(outcome));
+  try {
+    renderText(outcome, ui);
+  } catch {}
 }
 
 export const HINT = 'add --json for machine-readable output';

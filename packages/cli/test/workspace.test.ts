@@ -239,7 +239,7 @@ describe('backUp', () => {
     expect(backup).toBe(reported[0]);
   });
 
-  it('reports the path after the backup folder exists, in place, and before anything moves', async () => {
+  it('reports the path before the backup folder is made, in place, and before anything moves', async () => {
     const target = project();
     const seen: { exists: boolean; inTarget: string[] }[] = [];
     await backUp(target, now, {
@@ -247,7 +247,7 @@ describe('backUp', () => {
       onPath: (path) =>
         seen.push({ exists: existsSync(path), inTarget: readdirSync(target).sort() }),
     });
-    expect(seen).toEqual([{ exists: true, inTarget: ['.git', 'notes.txt', 'src'] }]);
+    expect(seen).toEqual([{ exists: false, inTarget: ['.git', 'notes.txt', 'src'] }]);
   });
 
   it('moves the entries, not the folder, when the target is the current folder', async () => {

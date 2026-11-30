@@ -75,7 +75,7 @@ name with nothing valid left is rejected. At the prompt, pressing Enter uses `my
 | 2 | Usage error: a flag, the folder or the scope |
 | 3 | Your pnpm needs fixing first; nothing was created, and the message says what to run |
 | 4 | The install failed; retrying may work. Nothing was created |
-| 130 | Interrupted |
+| 130 | Interrupted, or a question cancelled |
 
 ## For agents
 

@@ -107,6 +107,21 @@ describe('renderText', () => {
     expect(failed('my tools\\', 'win32')).toMatch(/ -- "C:\\w\\my tools"$/);
   });
 
+  it("on Windows, gives no line when the folder it was run in is what cmd can't quote", () => {
+    const failed = (cwd: string, folder = 'my-tools') => {
+      const { calls, ui } = recording();
+      const retry = { argv: ['-y', '--force', '--', folder], cwd };
+      const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
+      renderText({ ok: false, error, retry }, ui, 'win32');
+      return calls[0] ?? '';
+    };
+    expect(failed('C:\\a%b')).toBe('fail: T');
+    expect(failed('C:\\wow!')).toBe('fail: T');
+    // A share root keeps its trailing \, which would escape the closing quote.
+    expect(failed('\\\\srv\\my share\\', '.')).toBe('fail: T');
+    expect(failed('C:\\work')).toMatch(/ -- C:\\work\\my-tools$/);
+  });
+
   it('names the folder in full, so a line pasted in another folder retries the same one', () => {
     const { calls, ui } = recording();
     const retry = { argv: ['-y', '--force', '--', '../app'], cwd: '/home/ada/a' };

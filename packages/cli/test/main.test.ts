@@ -866,6 +866,26 @@ packages:
       });
     });
 
+    it('created, when the text after the object throws: still exit 0, so ok matches the code', async () => {
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      const lines: string[] = [];
+      const ui: Ui = {
+        ...recordingUi().ui,
+        outro: () => {
+          throw new Error('stderr is gone');
+        },
+      };
+      const code = await main(['my-tools', '-y', '--no-git', '--json'], {
+        cwd,
+        ui,
+        runDeps: runDeps(),
+        emit: (line) => lines.push(line),
+      });
+      expect(code).toBe(0);
+      expect(lines).toHaveLength(1);
+      expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, kind: 'created' });
+    });
+
     it('install-failed over a full folder: the retry keeps --force, so it moves the folder aside again', async () => {
       const deps = () => runDeps({ exec: exec({ 'pnpm install': { code: 1, stderr: 'down' } }) });
       const { object } = await both({ argv: force, deps, setup: nonEmptyTarget });

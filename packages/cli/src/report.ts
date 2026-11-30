@@ -12,10 +12,11 @@ const quoteArg = (arg: string, platform: NodeJS.Platform) =>
 
 /**
  * What cmd can't quote: it expands `%VAR%` and, with delayed expansion, `!VAR!`, even inside double
- * quotes; a `"` ends the quotes; a control character can end the line.
+ * quotes; a `"` ends the quotes; a control character can end the line; a trailing `\` (a share
+ * root keeps one) escapes the closing quote.
  */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it matches.
-const cmdUnsafe = (arg: string) => /[%!"\x00-\x1f\x7f]/.test(arg);
+const cmdUnsafe = (arg: string) => /[%!"\x00-\x1f\x7f]|\\$/.test(arg);
 
 /** The failures whose text gains a retry line; the pnpm ones already say "run this command again". */
 const RETRY_LINE: ReadonlySet<string> = new Set(['install-failed', 'interrupted']);
