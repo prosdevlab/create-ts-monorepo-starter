@@ -34,6 +34,8 @@ pnpm build && pnpm test
 
 With npm, put `--` before the options. pnpm passes them through without it.
 
+Scripts and agents that read the result should add `--json`: see [For agents](#for-agents).
+
 - **What it asks:** the folder, then "Use the recommended setup?". Only if you answer No does it ask for the npm scope, the
   examples, git and the install.
 - **What it does:** checks that your pnpm can switch to the template's pnpm, copies the template, renames the scope,
@@ -57,6 +59,7 @@ With npm, put `--` before the options. pnpm passes them through without it.
 | `--force` | Move a non-empty folder aside first | refuse (asks when interactive) |
 | `-y`, `--yes` | Accept every default, ask nothing | ask |
 | `--check` | Check that your pnpm can switch to the template's pnpm, and create nothing | |
+| `--json` | Print one JSON object on stdout, and everything else on stderr; implies `-y` ([For agents](#for-agents)) | text |
 | `-h`, `--help` | Show the help | |
 | `-v`, `--version` | Show the CLI and template versions | |
 
@@ -72,7 +75,92 @@ name with nothing valid left is rejected. At the prompt, pressing Enter uses `my
 | 2 | Usage error: a flag, the folder or the scope |
 | 3 | Your pnpm needs fixing first; nothing was created, and the message says what to run |
 | 4 | The install failed; retrying may work. Nothing was created |
-| 130 | Interrupted |
+| 130 | Interrupted, or a question cancelled |
+
+## For agents
+
+`--json` makes the result machine-readable. Run it like this:
+
+```bash
+npm exec --yes create-ts-monorepo-starter@latest -- --json -- my-tools
+pnpm dlx create-ts-monorepo-starter my-tools --json
+```
+
+The first `--` ends npm's own options: `-y` and `--scope` are npm options too, so without it npm takes them.
+
+The rules:
+
+1. With `--json`, stdout carries exactly one JSON object followed by a newline, except with `--help`, which prints its text. Everything else goes to stderr.
+2. The exit code is the same as without `--json`. `ok` is `true` exactly when the exit code is 0.
+3. `schemaVersion` is an integer, starting at `1`. It goes up only for a breaking change: a field removed or renamed, a type changed, or a value's meaning changed. A new field, or a new `code`, `kind`, `scope` or `git` value, does not raise it.
+4. Consumers ignore fields they don't know and accept values they don't know.
+5. Paths are absolute. `project.folder` is the argument as given.
+6. Commands are argument arrays (`argv`), never shell strings, each with the folder to run it in.
+7. `--json` implies `-y`: it never prompts.
+
+Every object has `schemaVersion`, `ok`, `kind` (`created`, `checked`, `version` or `failed`) and
+`cli: { version, template: { tag, commit } }`. A created project looks like this:
+
+```json
+{
+  "schemaVersion": 1,
+  "cli": { "version": "0.4.0", "template": { "tag": "v2.4.0", "commit": "<sha>" } },
+  "ok": true,
+  "kind": "created",
+  "project": {
+    "path": "/home/me/work/my-tools",
+    "folder": "my-tools",
+    "name": "my-tools",
+    "scope": "@my-tools",
+    "examples": { "kept": ["lib", "cli"], "removed": ["web"] }
+  },
+  "git": "committed",
+  "install": { "ran": true, "seconds": 12 },
+  "pnpm": { "found": "10.28.0", "pinned": "12.15.0" },
+  "left": { "target": "complete" },
+  "warnings": [],
+  "next": [
+    { "argv": ["pnpm", "build"], "cwd": "/home/me/work/my-tools" },
+    { "argv": ["pnpm", "test"], "cwd": "/home/me/work/my-tools" }
+  ],
+  "checklist": [{ "item": "Previews on every PR: ...", "readme": "Preview Packages" }]
+}
+```
+
+- **`kind: "checked"`** (`--check`) has `pnpm` and `warnings`. **`kind: "version"`** (`--version`) has nothing more.
+- **`pnpm.found`** is the pnpm on this machine, or `null` when there is none. `pinned` is the version the template uses.
+- **`git`** is `committed`, `no-identity`, `no-git`, `inside-repo`, `off` or `failed`. `no-identity`, `no-git` and
+  `failed` also add a warning.
+- **`warnings`** and **`error`** are problems: a `code`, a `title`, `lines` of detail, and `fixes`. A fix is a command,
+  `{ "argv": [...], "scope": ... }`, or a page to read, `{ "see": "<url>", "scope": ... }`. The scope says what the fix
+  changes: `project`, `user` (your own tools, such as a global pnpm) or `system` (the machine). Show a person any fix whose scope
+  isn't `project` before running it.
+- **A failure** (`ok: false`, `kind: "failed"`) has an `error` whose `code` says what failed: `usage`,
+  `target-not-empty`, `cancelled`, `pnpm-too-old`, `pnpm-switch-failed`, `install-failed`, `lockfile-changed`,
+  `backup-failed`, `move-failed`, `interrupted` or `unexpected`. `install-failed` adds `output`, the last 20 lines of
+  pnpm's output with credentials removed, each cut to 2,000 characters. The pnpm failures add `required` and `found` versions.
+- **`left`** says what the run left on disk: `target` (the folder: `missing`, `empty`, `unchanged`, `partial`,
+  `complete`, `split` or `unknown`), and `backup` and `temp` when those folders exist. `running: true` means pnpm may
+  still be running. `left` is absent when the run never reached the disk.
+- **`retry`** appears only when running the same command again is safe: the failure is one a retry can fix, and nothing
+  on disk changed. Its `argv` has no launcher: append it as is to `npm exec --yes create-ts-monorepo-starter@<cli.version> --`
+  or `pnpm dlx create-ts-monorepo-starter@<cli.version>`, and run that in `retry.cwd`. `cli.version` is the
+  object's own, so the retry runs the same CLI and template. A retry may carry `--force` when the folder was
+  to be replaced; nothing is deleted, the folder is moved aside.
+
+The exit codes are the [same as without `--json`](#exit-codes):
+
+| Code | `error.code` |
+| --- | --- |
+| 0 | none: `ok` is `true` |
+| 1 | `target-not-empty`, `lockfile-changed`, `backup-failed`, `move-failed`, `unexpected` |
+| 2 | `usage` |
+| 3 | `pnpm-too-old`, `pnpm-switch-failed` |
+| 4 | `install-failed` |
+| 130 | `interrupted`, `cancelled` |
+
+Without `--json`, when stdout isn't a terminal, a run prints `add --json for machine-readable output` as its first line
+on stderr. `--help`, `--version` and usage errors don't.
 
 ## What you get
 

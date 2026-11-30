@@ -2,8 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Outcome } from '../src/outcome';
 import { tooOld } from '../src/pnpm';
 import { failureFrom, renderText, usageFailure } from '../src/report';
-import { pnpmSpec } from '../src/template';
-import { CancelledError, type Ui } from '../src/ui';
+import { cliVersion, pnpmSpec } from '../src/template';
+import { CancelledError, shellQuote, type Ui } from '../src/ui';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -29,6 +29,10 @@ describe('failureFrom', () => {
     });
   });
 
+  it('gives an error with an empty message a title', () => {
+    expect(failureFrom(new Error(''))).toMatchObject({ title: 'Something went wrong', lines: [] });
+  });
+
   it('splits any other message, the first line as the title', () => {
     expect(failureFrom(new Error('a\nb\nc'))).toEqual({
       code: 'unexpected',
@@ -37,7 +41,6 @@ describe('failureFrom', () => {
       fixes: [],
     });
     expect(failureFrom('text')).toMatchObject({ title: 'text', lines: [] });
-    expect(failureFrom(new Error(''))).toMatchObject({ title: '', lines: [] });
   });
 
   it('prints a cancelled prompt as the cancelled message', () => {
@@ -63,6 +66,85 @@ describe('renderText', () => {
     expect(calls).toEqual(['fail: x | y']);
   });
 
+  it('ends a failed install or an interrupt with the retry, quoting only what needs it', () => {
+    const retry = {
+      argv: ['-y', '--scope', '@a', '--examples', 'lib,cli', '--', 'my tools'],
+      cwd: '/w',
+    };
+    for (const code of ['install-failed', 'interrupted'] as const) {
+      const { calls, ui } = recording();
+      renderText(
+        { ok: false, error: { code, title: 'T', lines: ['l'], fixes: [] }, retry },
+        ui,
+        'linux'
+      );
+      expect(calls).toEqual([
+        `fail: T | l | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @a --examples lib,cli -- ${shellQuote('/w/my tools', 'linux')}`,
+      ]);
+    }
+  });
+
+  it('quotes the arguments a shell would expand: % for cmd, = for zsh', () => {
+    const failed = (folder: string, platform: NodeJS.Platform) => {
+      const { calls, ui } = recording();
+      const cwd = platform === 'win32' ? 'C:\\w' : '/w';
+      const retry = { argv: ['-y', '--force', '--', folder], cwd };
+      const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
+      renderText({ ok: false, error, retry }, ui, platform);
+      return calls[0] ?? '';
+    };
+    expect(failed('/=node', 'darwin')).toMatch(/ -- '\/=node'$/);
+    expect(failed('%HOME%', 'linux')).toMatch(/ -- '\/w\/%HOME%'$/);
+    expect(failed('a=b', 'linux')).toMatch(/ -- '\/w\/a=b'$/);
+    // cmd expands %VAR% and !VAR! even inside double quotes, a " ends the quotes and a control
+    // character the line, so Windows gets no line at all.
+    expect(failed('%USERPROFILE%', 'win32')).toBe('fail: T');
+    expect(failed('wow!', 'win32')).toBe('fail: T');
+    expect(failed('x" & calc & "y', 'win32')).toBe('fail: T');
+    expect(failed('a\nb', 'win32')).toBe('fail: T');
+    expect(failed('my tools', 'win32')).toMatch(/ -- "C:\\w\\my tools"$/);
+    // A trailing \ would escape the closing quote: `"my tools\"` reads back as `my tools"`.
+    expect(failed('my tools\\', 'win32')).toMatch(/ -- "C:\\w\\my tools"$/);
+  });
+
+  it("on Windows, gives no line when the folder it was run in is what cmd can't quote", () => {
+    const failed = (cwd: string, folder = 'my-tools') => {
+      const { calls, ui } = recording();
+      const retry = { argv: ['-y', '--force', '--', folder], cwd };
+      const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
+      renderText({ ok: false, error, retry }, ui, 'win32');
+      return calls[0] ?? '';
+    };
+    expect(failed('C:\\a%b')).toBe('fail: T');
+    expect(failed('C:\\wow!')).toBe('fail: T');
+    // A share root keeps its trailing \, which would escape the closing quote.
+    expect(failed('\\\\srv\\my share\\', '.')).toBe('fail: T');
+    expect(failed('C:\\work')).toMatch(/ -- C:\\work\\my-tools$/);
+  });
+
+  it('names the folder in full, so a line pasted in another folder retries the same one', () => {
+    const { calls, ui } = recording();
+    const retry = { argv: ['-y', '--force', '--', '../app'], cwd: '/home/ada/a' };
+    const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
+    renderText({ ok: false, error, retry }, ui, 'linux');
+    expect(calls[0]).toMatch(/ -- -y --force -- \/home\/ada\/app$/);
+  });
+
+  it('adds no retry line without a retry, or for the pnpm failures that already say how', () => {
+    const retry = { argv: ['-y', '--', 'x'], cwd: '/w' };
+    const none = recording();
+    renderText(
+      { ok: false, error: { code: 'install-failed', title: 'T', lines: [], fixes: [] } },
+      none.ui
+    );
+    expect(none.calls).toEqual(['fail: T']);
+    for (const code of ['pnpm-too-old', 'pnpm-switch-failed'] as const) {
+      const { calls, ui } = recording();
+      renderText({ ok: false, error: { code, title: 'T', lines: [], fixes: [] }, retry }, ui);
+      expect(calls).toEqual(['fail: T']);
+    }
+  });
+
   it('shows --check results', () => {
     const version = pnpmSpec().slice('pnpm@'.length);
     const ready = recording();
@@ -74,8 +156,14 @@ describe('renderText', () => {
       `step: Ready: pnpm 10.28.0 switches to pnpm ${version} for this project`,
     ]);
     const none = recording();
-    renderText({ ok: true, kind: 'checked', pnpm: { kind: 'none' }, warnings: [] }, none.ui);
-    expect(none.calls[0]).toMatch(/^warn: pnpm isn't installed \| Creating works/);
+    const warning = {
+      code: 'pnpm-missing',
+      title: "pnpm isn't installed",
+      lines: ['a', 'b'],
+      fixes: [],
+    };
+    renderText({ ok: true, kind: 'checked', pnpm: { kind: 'none' }, warnings: [warning] }, none.ui);
+    expect(none.calls).toEqual(["warn: pnpm isn't installed | a | b"]);
   });
 
   it('closes a created project with the outro', () => {

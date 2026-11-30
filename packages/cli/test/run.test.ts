@@ -1,13 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm as rmPromise, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Outcome } from '../src/outcome';
 import type { Exec, ToolchainError } from '../src/pnpm';
+import { retryStep } from '../src/retry';
 import { leftBehind, leftOf, planFromOptions, type RunDeps, type RunPlan, run } from '../src/run';
 import type { Ui } from '../src/ui';
-import { backUp, moveIntoPlace, type Probe } from '../src/workspace';
+import { backUp, moveIntoPlace, onInterrupt, type Probe } from '../src/workspace';
 
 const LOCKFILE = `lockfileVersion: '9.0'
 
@@ -245,6 +246,23 @@ describe('run', () => {
     expect(ui.calls).toContain('start: Updating the lockfile');
   });
 
+  it('times only a real install: the lockfile-only update reports 0 seconds', async () => {
+    // Each read of the clock is 9 s after the last.
+    const clock = () => {
+      let now = 0;
+      return () => (now += 9000);
+    };
+    const installed = await run(plan(), recordingUi(), deps({ clock: clock() }));
+    expect(installed.seconds).toBe(9);
+    rmSync(join(root, 'my-tools'), { recursive: true });
+    const lockfileOnly = await run(
+      plan({ install: false }),
+      recordingUi(),
+      deps({ clock: clock() })
+    );
+    expect(lockfileOnly.seconds).toBe(0);
+  });
+
   it('skips git inside an existing repository, and with git off', async () => {
     const exec = fakeExec({ 'git rev-parse': { code: 0, stdout: 'true\n' } });
     const inside = await run(plan(), recordingUi(), deps({ exec }));
@@ -267,12 +285,28 @@ describe('run', () => {
       deps({ exec: fakeExec({ 'git init': { code: 127 } }) })
     );
     expect(noGit.git).toBe('no-git');
+    expect(noGit.warnings).toStrictEqual([
+      {
+        code: 'git-missing',
+        title: "git isn't installed",
+        lines: ['The project has no git repository.'],
+        fixes: [],
+      },
+    ]);
 
     rmSync(join(root, 'my-tools'), { recursive: true });
     const ui = recordingUi();
     const exec = fakeExec({ 'git config user.email': { code: 1 } });
     const noIdentity = await run(plan(), ui, deps({ exec }));
     expect(noIdentity.git).toBe('no-identity');
+    expect(noIdentity.warnings).toStrictEqual([
+      {
+        code: 'git-no-identity',
+        title: 'Initialized git without a commit',
+        lines: ['git has no user.name or user.email, so the files are staged but not committed.'],
+        fixes: [],
+      },
+    ]);
     expect(ui.calls).toContainEqual(
       expect.stringMatching(/^warn: Initialized git without a commit/)
     );
@@ -285,11 +319,33 @@ describe('run', () => {
     });
     const result = await run(plan(), ui, deps({ exec }));
     expect(result.git).toBe('failed');
+    expect(result.warnings).toStrictEqual([
+      {
+        code: 'commit-failed',
+        title: "Couldn't make the first commit",
+        lines: [
+          expect.stringContaining('gpg failed'),
+          'The repository is initialized: commit the files yourself.',
+        ],
+        fixes: [],
+      },
+    ]);
     expect(ui.calls).toContainEqual(
       expect.stringMatching(/^warn: Couldn't make the first commit \| .*gpg failed/)
     );
     expect(leftovers()).toEqual(['my-tools']);
     expect(log.at(-1)).toBe('unregister');
+  });
+
+  it("removes credentials from git's error when the commit fails", async () => {
+    const ui = recordingUi();
+    const exec = fakeExec({
+      'git commit': { code: 1, stderr: 'fatal: https://ada:hunter2@r.example refused' },
+    });
+    const result = await run(plan(), ui, deps({ exec }));
+    expect(JSON.stringify(result.warnings)).not.toContain('hunter2');
+    expect(result.warnings[0]?.lines[0]).toContain('https://***@r.example');
+    expect(ui.calls.join('\n')).not.toContain('hunter2');
   });
 
   it('warns and continues without git when git init fails', async () => {
@@ -661,13 +717,13 @@ describe('run', () => {
       );
     });
 
-    it('still exits 130 when the Ui throws', async () => {
+    it('still exits 130 when the Ui throws, and the error stays in the handler', async () => {
       const ui = recordingUi();
       ui.fail = () => {
         throw new Error('write EPIPE');
       };
       const generate: RunDeps['generate'] = async () => {
-        expect(() => interrupt?.(130, CLEAN)).toThrow('EPIPE');
+        expect(() => interrupt?.(130, CLEAN)).not.toThrow();
         throw new Error('stop here');
       };
       await expect(run(plan(), ui, catching({ generate }))).rejects.toThrow('stop here');
@@ -1018,10 +1074,10 @@ describe('what the run left behind', () => {
       });
     });
 
-    it('while backing up a folder that is not the current one, before the rename lands: unchanged', async () => {
+    it('while backing up a folder that is not the current one, before the rename lands: unknown, since it may still land', async () => {
       nonEmpty();
       const { found } = await ctrlC({ replace: true }, { backUp: backUpWith(hang()) });
-      expect(found).toEqual({ target: 'unchanged' });
+      expect(found).toEqual({ target: 'unknown' });
       expect(readdirSync(target())).toEqual(['notes.txt']);
     });
 
@@ -1051,15 +1107,45 @@ describe('what the run left behind', () => {
       );
     });
 
-    it('in place, before the first entry moves: unchanged, and the empty backup folder is removed', async () => {
+    it('in place, before the first entry moves: unknown, and the empty backup folder is removed', async () => {
       nonEmpty('a.txt', 'b.txt');
       const { found } = await ctrlC(
         { replace: true },
         { cwd: target(), backUp: backUpWith(hang()) }
       );
-      expect(found).toEqual({ target: 'unchanged' });
+      expect(found).toEqual({ target: 'unknown' });
       expect(existsSync(backupDir())).toBe(false);
       expect(readdirSync(target()).sort()).toEqual(['a.txt', 'b.txt']);
+    });
+
+    it('in place, with a report that throws: still exits 130 and removes the empty backup folder', async () => {
+      nonEmpty('a.txt', 'b.txt');
+      const report = () => {
+        throw new Error('write EPIPE');
+      };
+      void run(
+        plan({ replace: true }),
+        recordingUi(),
+        catching({ cwd: target(), backUp: backUpWith(hang()), report })
+      );
+      await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+      expect(process.exit).toHaveBeenCalledWith(130);
+      expect(existsSync(backupDir())).toBe(false);
+      expect(readdirSync(target()).sort()).toEqual(['a.txt', 'b.txt']);
+    });
+
+    it('gives onOutcome what report returned', async () => {
+      const retry = { argv: ['-y', '--', 'my-tools'], cwd: root };
+      const ui = recordingUi();
+      const report = (outcome: Outcome): Outcome => (outcome.ok ? outcome : { ...outcome, retry });
+      const generate: RunDeps['generate'] = async () => {
+        interrupt?.(130, CLEAN);
+        throw new Error('stop here');
+      };
+      await expect(run(plan(), ui, catching({ generate, report }))).rejects.toThrow('stop here');
+      expect(outcomes[0]).toMatchObject({ error: { code: 'interrupted' }, retry });
+      // The default text print was replaced, not added to.
+      expect(ui.calls.some((call) => call.startsWith('fail:'))).toBe(false);
     });
 
     it('in place, after one entry moved: split, and the backup folder and its entry stay', async () => {
@@ -1146,5 +1232,68 @@ describe('what the run left behind', () => {
         expect(ui.calls.at(-1)).toMatch(/^fail: Cancelled\. Your files are in /);
       });
     });
+  });
+});
+
+describe('on Ctrl-C while pnpm switches, with the real handler', () => {
+  const isScratch = (path: string) => basename(path).startsWith('ctms-pnpm-');
+  /** Fires the signal from inside `checkSwitch`'s `pnpm --version`; the stopped pnpm exits 1. */
+  const ctrlC = async (removeFails: (path: string) => boolean = () => false) => {
+    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    let fire: () => void = () => undefined;
+    let dir = '';
+    const removed: string[] = [];
+    const outcomes: Outcome[] = [];
+    const exec = fakeExec({
+      'pnpm --version': async (cwd) => {
+        if (!isScratch(cwd)) return { code: 0, stdout: '12.15.0\n' };
+        dir = cwd;
+        fire();
+        return { code: 1 };
+      },
+    });
+    const runDeps = deps({
+      exec,
+      onInterrupt,
+      interruptDeps: {
+        on: (handler) => {
+          fire = handler;
+          return () => undefined;
+        },
+        live: () => true,
+        stop: async () => true,
+        remove: (path) => {
+          removed.push(path);
+          if (removeFails(path)) throw new Error('EBUSY');
+          rmSync(path, { recursive: true, force: true });
+        },
+      },
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+    void run(plan(), recordingUi(), runDeps);
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    const [outcome] = outcomes as [Outcome];
+    return { dir, removed, outcome };
+  };
+
+  it('removes the folder checkSwitch made, and offers the retry', async () => {
+    const { dir, removed, outcome } = await ctrlC();
+    expect(removed).toContain(dir);
+    expect(existsSync(dir)).toBe(false);
+    expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
+    expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
+    expect(retryStep(outcome, plan(), root)).toBeDefined();
+    expect(process.exit).toHaveBeenCalledWith(130);
+  });
+
+  it("ignores that folder when it can't be removed: no left.temp, and the retry stays", async () => {
+    const { dir, removed, outcome } = await ctrlC(isScratch);
+    try {
+      expect(removed).toContain(dir);
+      expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
+      expect(retryStep(outcome, plan(), root)).toBeDefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
