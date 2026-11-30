@@ -159,6 +159,9 @@ The exit codes are the [same as without `--json`](#exit-codes):
 | 4 | `install-failed` |
 | 130 | `interrupted`, `cancelled` |
 
+Through `pnpm dlx`, a Ctrl-C from a terminal exits 1: pnpm gets the signal too and exits with its own code. The object
+still has `error.code` `interrupted`, so read the code from the object. `npm exec` passes the CLI's 130 through.
+
 Without `--json`, when stdout isn't a terminal, a run prints `add --json for machine-readable output` as its first line
 on stderr. `--help`, `--version` and usage errors don't.
 
