@@ -9,7 +9,7 @@ import { exitCode, type Outcome } from '../src/outcome';
 import type { Exec } from '../src/pnpm';
 import type { RunDeps } from '../src/run';
 import { cliVersion, pnpmSpec } from '../src/template';
-import { helpText, type Prompts, type Ui } from '../src/ui';
+import { helpText, type Prompts, shellQuote, type Ui } from '../src/ui';
 import { backUp, type InterruptDeps, moveIntoPlace } from '../src/workspace';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -471,6 +471,8 @@ packages:
   const folder = (text: string) =>
     text.replaceAll(cwd, '<cwd>').replace(/<cwd>[\\/]([^\s,.]+)/g, '<cwd>/$1');
 
+  /** The full path the retry line names, quoted as a shell needs it (a Windows temp path has `~`). */
+  const pasted = (path: string) => (/^[\w@+:,./-]+$/.test(path) ? path : shellQuote(path));
   const nonEmptyTarget = () => {
     mkdirSync(target);
     writeFileSync(join(target, 'a.txt'), 'a');
@@ -502,7 +504,7 @@ packages:
       'step: Created my-tools | @my-tools/lib, @my-tools/shared, @my-tools/cli, @my-tools/web',
       'start: Installing dependencies with pnpm 12.15.0',
       'stop',
-      `fail: Couldn't install dependencies (pnpm exited with 1) | ERR_PNPM_FETCH | network down | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools`,
+      `fail: Couldn't install dependencies (pnpm exited with 1) | ERR_PNPM_FETCH | network down | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- ${pasted(target)}`,
     ]);
     expect(readdirSync(cwd).filter((name) => name.includes('.tmp-'))).toEqual([]);
   });
@@ -568,7 +570,7 @@ packages:
         },
       });
       expect(calls.filter((call) => call.startsWith('fail:'))).toEqual([
-        `fail: Cancelled. Nothing was written. | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools`,
+        `fail: Cancelled. Nothing was written. | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- ${pasted(target)}`,
       ]);
       expect(process.exit).toHaveBeenCalledWith(130);
     });
@@ -604,7 +606,7 @@ packages:
     const exec$ = exec({ 'pnpm install': { code: 1, stderr: '_authToken=abc123' } });
     const { calls } = await go(runDeps({ exec: exec$ }));
     expect(calls.at(-1)).toBe(
-      `fail: Couldn't install dependencies (pnpm exited with 1) | _authToken=*** | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- my-tools`
+      `fail: Couldn't install dependencies (pnpm exited with 1) | _authToken=*** | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @my-tools --examples lib,cli,web --no-git -- ${pasted(target)}`
     );
   });
 
@@ -861,6 +863,53 @@ packages:
           ],
           cwd,
         },
+      });
+    });
+
+    it('install-failed over a full folder: the retry keeps --force, so it moves the folder aside again', async () => {
+      const deps = () => runDeps({ exec: exec({ 'pnpm install': { code: 1, stderr: 'down' } }) });
+      const { object } = await both({ argv: force, deps, setup: nonEmptyTarget });
+      expect(object.left).toEqual({ target: 'unchanged' });
+      expect(object.retry.argv).toEqual([
+        ...['-y', '--scope', '@my-tools', '--examples', 'lib,cli,web', '--no-git', '--json'],
+        ...['--force', '--', 'my-tools'],
+      ]);
+    });
+
+    it('install-failed after the prompts: the retry carries the answers as flags', async () => {
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      nonEmptyTarget();
+      const confirms: Record<string, boolean> = {
+        'my-tools already has': true,
+        'Use the recommended setup?': false,
+        'Initialize git?': false,
+        'Install dependencies?': true,
+      };
+      const prompts = {
+        text: async () => '@other',
+        multiselect: async () => ['lib'],
+        confirm: async ({ message }: { message: string }) => {
+          const key = Object.keys(confirms).find((start) => message.startsWith(start));
+          if (key === undefined) throw new Error(`unexpected prompt: ${message}`);
+          return confirms[key];
+        },
+      } as unknown as Prompts;
+      const deps = runDeps({ exec: exec({ 'pnpm install': { code: 1, stderr: 'down' } }) });
+      const { ui } = recordingUi();
+      const outcome = await execute(['my-tools'], {
+        cwd,
+        ui,
+        interactive: true,
+        prompts,
+        runDeps: deps,
+      });
+      expect(outcome).toMatchObject({ ok: false, error: { code: 'install-failed' } });
+      expect(outcome.ok ? undefined : outcome.retry).toEqual({
+        argv: [
+          ...['-y', '--scope', '@other', '--examples', 'lib', '--no-git'],
+          ...['--force', '--', 'my-tools'],
+        ],
+        cwd,
       });
     });
 

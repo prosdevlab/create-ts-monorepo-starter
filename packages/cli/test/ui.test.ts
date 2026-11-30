@@ -4,7 +4,7 @@ import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { RunPlan, RunResult } from '../src/run';
 import { templateVersion } from '../src/template';
-import { helpText, plainUi, shellQuote, versionText } from '../src/ui';
+import { helpText, nextSteps, plainUi, shellQuote, versionText } from '../src/ui';
 
 const { version } = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8')
@@ -46,6 +46,24 @@ const result: RunResult = {
   packages: ['@acme/lib', '@acme/shared', '@acme/cli'],
   seconds: 9,
 };
+
+describe('nextSteps', () => {
+  const at = (...argv: string[]) => ({ argv, cwd: plan.target });
+
+  it('builds and tests a project that was installed', () => {
+    expect(nextSteps(result, plan)).toEqual({
+      setup: [],
+      next: [at('pnpm', 'build'), at('pnpm', 'test')],
+    });
+  });
+
+  it('installs pnpm first when there is none, and the dependencies when they were skipped', () => {
+    expect(nextSteps({ ...result, pnpm: { kind: 'none' }, installed: false }, plan)).toEqual({
+      setup: [at('npm', 'install', '-g', 'pnpm')],
+      next: [at('pnpm', 'install'), at('pnpm', 'build'), at('pnpm', 'test')],
+    });
+  });
+});
 
 describe('versionText', () => {
   it('names the CLI version and the bundled template tag', () => {

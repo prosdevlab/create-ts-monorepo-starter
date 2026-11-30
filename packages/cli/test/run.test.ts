@@ -1074,10 +1074,10 @@ describe('what the run left behind', () => {
       });
     });
 
-    it('while backing up a folder that is not the current one, before the rename lands: unchanged', async () => {
+    it('while backing up a folder that is not the current one, before the rename lands: unknown, since it may still land', async () => {
       nonEmpty();
       const { found } = await ctrlC({ replace: true }, { backUp: backUpWith(hang()) });
-      expect(found).toEqual({ target: 'unchanged' });
+      expect(found).toEqual({ target: 'unknown' });
       expect(readdirSync(target())).toEqual(['notes.txt']);
     });
 
@@ -1107,13 +1107,13 @@ describe('what the run left behind', () => {
       );
     });
 
-    it('in place, before the first entry moves: unchanged, and the empty backup folder is removed', async () => {
+    it('in place, before the first entry moves: unknown, and the empty backup folder is removed', async () => {
       nonEmpty('a.txt', 'b.txt');
       const { found } = await ctrlC(
         { replace: true },
         { cwd: target(), backUp: backUpWith(hang()) }
       );
-      expect(found).toEqual({ target: 'unchanged' });
+      expect(found).toEqual({ target: 'unknown' });
       expect(existsSync(backupDir())).toBe(false);
       expect(readdirSync(target()).sort()).toEqual(['a.txt', 'b.txt']);
     });

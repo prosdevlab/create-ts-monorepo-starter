@@ -6,12 +6,14 @@
  * GitLab's. A credential in another shape isn't caught.
  */
 const PATTERNS: [RegExp, string][] = [
-  // scheme://user:password@host, scheme://user@host and scheme://:password@host. The scheme is
-  // bounded so a long run of letters and dots can't make the match quadratic. A `/` ends the
-  // match: `https://registry.example/@scope/pkg` has no user.
-  [/(\b[a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/@]+@/gi, '$1***@'],
-  // npmrc keys, often printed with their registry prefix: //r.example/:_authToken=...
-  [/(_authToken|_auth|_password)(\s*=\s*)("?)[^\s"]+\3/g, '$1$2$3***$3'],
+  // scheme://user:password@host, scheme://user@host and scheme://:password@host. The user part
+  // runs to the last `@`, as URL parsers read it, so a password containing `@` is hidden whole.
+  // The scheme is bounded so a long run of letters and dots can't make the match quadratic. A `/`
+  // ends the match: `https://registry.example/@scope/pkg` has no user.
+  [/(\b[a-z][a-z0-9+.-]{0,31}:\/\/)[^\s/]+@/gi, '$1***@'],
+  // npmrc keys, often printed with their registry prefix (//r.example/:_authToken=...), also in
+  // JSON form ("_authToken": "...") and with a quote left open.
+  [/(_authToken|_auth|_password)("?\s*[:=]\s*"?)[^\s"]+/g, '$1$2***'],
   // `Authorization: Bearer x`, and the JSON form `"authorization":"Bearer x"`.
   [/(authorization["']?\s*[:=]\s*["']?(?:Bearer|Basic|token)\s+)[^\s"',}]+/gi, '$1***'],
   [/\bnpm_[A-Za-z0-9]{36}\b/g, '***'],

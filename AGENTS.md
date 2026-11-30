@@ -53,10 +53,12 @@ In the order a run touches them:
 - `emit.ts`: writes the JSON object to stdout synchronously and in full (`writeAll`), and `crashed`, the last resort
   for an error nothing caught.
 - `redact.ts`: removes credentials from pnpm's and git's output before it is printed or reported.
-- `args.ts`: `parseArgv` (`node:util` `parseArgs`) into `Options`; the `lib`, `cli`, `web` example list.
+- `args.ts`: `parseArgv` (`node:util` `parseArgs`) into `Options`; the `lib`, `cli`, `web` example list; `wantsJson`,
+  which reads `--json` from the raw arguments, so an argument that doesn't parse still gets an object.
 - `names.ts`: folder to package name, and scope normalization.
 - `ui.ts`: the prompts (`createAsk`, @clack/prompts), two outputs (clack for terminals; plain for pipes, CI and
-  `NO_COLOR`), the help and version text.
+  `NO_COLOR`), the help and version text, and `nextSteps`, the commands after a created project (the text checklist
+  and the `--json` `next` field both use it).
 - `run.ts`: the orchestration: generate into a temporary folder, `git init`, install, lockfile check, first commit,
   then move into place. `leftBehind` says what a failed or interrupted run left, from the phase and a read of the disk.
 - `template.ts`: where the bundled template is (`dist/template`), its version, the pnpm version from its
@@ -71,7 +73,8 @@ In the order a run touches them:
   installed; pnpm older than 10.26 is refused). Runs child processes, and stops them and their children on interrupt.
 - `lockfile.ts`: `assertLockfileSubset`. The install may remove lockfile entries but never add one.
 - `git.ts`: whether the folder is inside a repository, the git identity, init and the first commit.
-- `workspace.ts`: temporary and backup paths, the move into place, and the interrupt handler.
+- `workspace.ts`: temporary and backup paths, the move into place, `onSignals`, and the interrupt handler (`onInterrupt`),
+  which `run` uses during the run and `main`'s guard uses before it and during `--check`.
 
 ### Rules that keep users safe
 

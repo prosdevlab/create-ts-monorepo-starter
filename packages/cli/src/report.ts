@@ -1,4 +1,5 @@
-import { CliError, codeOf, type Failure, type Outcome } from './outcome.js';
+import { posix, win32 } from 'node:path';
+import { CliError, codeOf, type Failure, type Outcome, type Step } from './outcome.js';
 import { cliVersion, pnpmSpec } from './template.js';
 import { CANCELLED, CancelledError, shellQuote, type Ui } from './ui.js';
 
@@ -9,8 +10,12 @@ import { CANCELLED, CancelledError, shellQuote, type Ui } from './ui.js';
 const quoteArg = (arg: string, platform: NodeJS.Platform) =>
   /^[\w@+:,./-]+$/.test(arg) ? arg : shellQuote(arg, platform);
 
-/** cmd expands `%VAR%` and, with delayed expansion, `!VAR!`, even inside double quotes. */
-const cmdUnsafe = (arg: string) => /[%!]/.test(arg);
+/**
+ * What cmd can't quote: it expands `%VAR%` and, with delayed expansion, `!VAR!`, even inside double
+ * quotes; a `"` ends the quotes; a control character can end the line.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it matches.
+const cmdUnsafe = (arg: string) => /[%!"\x00-\x1f\x7f]/.test(arg);
 
 /** The failures whose text gains a retry line; the pnpm ones already say "run this command again". */
 const RETRY_LINE: ReadonlySet<string> = new Set(['install-failed', 'interrupted']);
@@ -43,6 +48,22 @@ export function usageFailure(message: string): Outcome {
   return { ok: false, error: { code: 'usage', title, lines, fixes: [] } };
 }
 
+/**
+ * The text retry. A pasted line that names another folder could move it aside with `--force`, so
+ * the folder is written in full (a line pasted elsewhere names the same folder), and on Windows an
+ * argument cmd can't quote gets no line. The --json retry, an argument array and a cwd, is unaffected.
+ */
+function retryLine(retry: Step, platform: NodeJS.Platform): string[] | undefined {
+  const path = platform === 'win32' ? win32 : posix;
+  // The folder is always last, after `--`.
+  const argv = [...retry.argv.slice(0, -1), path.resolve(retry.cwd, retry.argv.at(-1) ?? '.')];
+  if (platform === 'win32' && argv.some(cmdUnsafe)) return undefined;
+  // npm comes with Node, so this runs whichever launcher started the CLI; the exact version
+  // runs the same CLI and template again.
+  const launcher = ['npm', 'exec', '--yes', `create-ts-monorepo-starter@${cliVersion()}`, '--'];
+  return [...launcher, ...argv.map((arg) => quoteArg(arg, platform))];
+}
+
 /** Prints an outcome as text. */
 export function renderText(
   outcome: Outcome,
@@ -55,14 +76,7 @@ export function renderText(
       process.stderr.write(`${[title, ...lines].join('\n')}\n`);
       return;
     }
-    // A pasted line that names another folder could move it aside with --force, so on Windows an
-    // argument cmd can't quote gets no line. The --json retry, an argument array, still has it.
-    const pastable = outcome.retry && !(platform === 'win32' && outcome.retry.argv.some(cmdUnsafe));
-    const retry = outcome.retry && pastable && RETRY_LINE.has(code) ? outcome.retry : undefined;
-    // npm comes with Node, so this runs whichever launcher started the CLI; the exact version
-    // runs the same CLI and template again.
-    const launcher = ['npm', 'exec', '--yes', `create-ts-monorepo-starter@${cliVersion()}`, '--'];
-    const command = retry && [...launcher, ...retry.argv.map((arg) => quoteArg(arg, platform))];
+    const command = outcome.retry && RETRY_LINE.has(code) && retryLine(outcome.retry, platform);
     ui.fail(title, command ? [...lines, `Retry: ${command.join(' ')}`] : lines);
     return;
   }

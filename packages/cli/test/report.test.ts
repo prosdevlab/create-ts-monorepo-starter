@@ -73,28 +73,46 @@ describe('renderText', () => {
     };
     for (const code of ['install-failed', 'interrupted'] as const) {
       const { calls, ui } = recording();
-      renderText({ ok: false, error: { code, title: 'T', lines: ['l'], fixes: [] }, retry }, ui);
+      renderText(
+        { ok: false, error: { code, title: 'T', lines: ['l'], fixes: [] }, retry },
+        ui,
+        'linux'
+      );
       expect(calls).toEqual([
-        `fail: T | l | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @a --examples lib,cli -- ${shellQuote('my tools')}`,
+        `fail: T | l | Retry: npm exec --yes create-ts-monorepo-starter@${cliVersion()} -- -y --scope @a --examples lib,cli -- ${shellQuote('/w/my tools', 'linux')}`,
       ]);
     }
   });
 
-  it('quotes the arguments a shell would expand: % for cmd, a leading = for zsh', () => {
+  it('quotes the arguments a shell would expand: % for cmd, = for zsh', () => {
     const failed = (folder: string, platform: NodeJS.Platform) => {
       const { calls, ui } = recording();
-      const retry = { argv: ['-y', '--force', '--', folder], cwd: '/w' };
+      const cwd = platform === 'win32' ? 'C:\\w' : '/w';
+      const retry = { argv: ['-y', '--force', '--', folder], cwd };
       const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
       renderText({ ok: false, error, retry }, ui, platform);
       return calls[0] ?? '';
     };
-    expect(failed('=node', 'darwin')).toMatch(/ -- '=node'$/);
-    expect(failed('%HOME%', 'linux')).toMatch(/ -- '%HOME%'$/);
-    expect(failed('a=b', 'linux')).toMatch(/ -- 'a=b'$/);
-    // cmd expands %VAR% and !VAR! even inside double quotes, so Windows gets no line at all.
+    expect(failed('/=node', 'darwin')).toMatch(/ -- '\/=node'$/);
+    expect(failed('%HOME%', 'linux')).toMatch(/ -- '\/w\/%HOME%'$/);
+    expect(failed('a=b', 'linux')).toMatch(/ -- '\/w\/a=b'$/);
+    // cmd expands %VAR% and !VAR! even inside double quotes, a " ends the quotes and a control
+    // character the line, so Windows gets no line at all.
     expect(failed('%USERPROFILE%', 'win32')).toBe('fail: T');
     expect(failed('wow!', 'win32')).toBe('fail: T');
-    expect(failed('my tools', 'win32')).toMatch(/ -- "my tools"$/);
+    expect(failed('x" & calc & "y', 'win32')).toBe('fail: T');
+    expect(failed('a\nb', 'win32')).toBe('fail: T');
+    expect(failed('my tools', 'win32')).toMatch(/ -- "C:\\w\\my tools"$/);
+    // A trailing \ would escape the closing quote: `"my tools\"` reads back as `my tools"`.
+    expect(failed('my tools\\', 'win32')).toMatch(/ -- "C:\\w\\my tools"$/);
+  });
+
+  it('names the folder in full, so a line pasted in another folder retries the same one', () => {
+    const { calls, ui } = recording();
+    const retry = { argv: ['-y', '--force', '--', '../app'], cwd: '/home/ada/a' };
+    const error = { code: 'install-failed' as const, title: 'T', lines: [], fixes: [] };
+    renderText({ ok: false, error, retry }, ui, 'linux');
+    expect(calls[0]).toMatch(/ -- -y --force -- \/home\/ada\/app$/);
   });
 
   it('adds no retry line without a retry, or for the pnpm failures that already say how', () => {

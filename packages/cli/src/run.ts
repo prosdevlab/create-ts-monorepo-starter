@@ -289,6 +289,11 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
         let left: Left;
         try {
           left = { ...leftBehind(phase, before, probe, plan.target), ...facts };
+          // Once the backup path is picked, a rename to it may still be in flight: a folder that
+          // reads as untouched may not stay that way, so it can't be called unchanged (or retried).
+          if (phase.at === 'backing-up' && phase.backup && left.target === 'unchanged') {
+            left = { ...left, target: 'unknown' };
+          }
         } catch {
           left = { target: 'unknown', ...facts };
         }
