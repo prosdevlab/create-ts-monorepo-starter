@@ -1,5 +1,20 @@
 # create-ts-monorepo-starter
 
+## 0.4.0
+
+### Minor Changes
+
+- 53cee74: `--json` prints one JSON object on stdout for every way a run can end: a created project, `--check`, `--version`, a usage error, a failure, a Ctrl-C and an unexpected error. The object says what the run left on disk, and for a failure, how to fix it and the command to retry it when that is safe. The exit codes are the same as without `--json`, all text goes to stderr, and `--json` never asks a question. `--help` still prints its text. The README's "For agents" section has the contract.
+  
+  When stdout isn't a terminal, a run now prints `add --json for machine-readable output` as its first line on stderr.
+
+### Patch Changes
+
+- 53cee74: An unexpected error before a run starts (detecting pnpm for `--check`, or reading your git name) now prints `✗` with its message and exits 1, like any other failure. Before, it printed a stack trace.
+- 53cee74: A Ctrl-C before the project starts or during `--check` now prints `Cancelled. Nothing was written.`, stops pnpm and everything it started, removes the temporary `ctms-pnpm-*` folder, and exits with 130. Before, the process died by the signal and left that folder in the system temp folder. A Ctrl-C while the CLI checks that pnpm can switch versions also removes that folder now. A Ctrl-C after the run has finished and printed its result exits with that result's code.
+- 53cee74: Credentials in the pnpm and git output the CLI quotes are now hidden: a URL's user and password (the user is often a token, as in `https://<token>@github.com`), npm's `_authToken`, `_auth` and `_password` values (also in JSON form, as Node prints an object, and as environment variables), `Authorization` headers (Bearer, Basic and token, also in JSON form), and npm, GitHub and GitLab tokens show as `***`. Lines longer than 2,000 characters are cut. This covers the last lines shown when an install fails, the lines quoted when pnpm can't switch versions, and git's warnings.
+- 53cee74: A failed install, or a run you stopped with Ctrl-C, now ends with the command to run it again (`npm exec --yes create-ts-monorepo-starter@<this version> -- ...`, which works however you started the CLI), when that is safe: only when nothing was changed, with no backup and no leftover folder. The command is rebuilt from what the run used, including your answers to the questions, so `--force` appears only while the folder still has files to move aside. The folder is written as a full path, so the line retries the same folder wherever it is pasted. Arguments a shell would expand, such as `%` or `=`, are quoted. On Windows, a folder name containing `%`, `!`, `"` or a control character gets no retry line, because cmd can't quote them.
+
 ## 0.3.0
 
 ### Minor Changes
