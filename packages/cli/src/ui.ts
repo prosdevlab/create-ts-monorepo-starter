@@ -85,6 +85,21 @@ export function shellQuote(path: string, platform: NodeJS.Platform = process.pla
 }
 
 /**
+ * An argument as a shell reads it: `@scope` and `lib,cli` need no quotes; anything else goes to
+ * `shellQuote`. `%` (cmd's variables) and `=` (zsh expands `=cmd` to a path) are quoted.
+ */
+export const quoteArg = (arg: string, platform: NodeJS.Platform) =>
+  /^[\w@+:,./-]+$/.test(arg) ? arg : shellQuote(arg, platform);
+
+/**
+ * What cmd can't quote: it expands `%VAR%` and, with delayed expansion, `!VAR!`, even inside double
+ * quotes; a `"` ends the quotes; a control character can end the line; a trailing `\` (a share
+ * root keeps one) escapes the closing quote.
+ */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it matches.
+export const cmdUnsafe = (arg: string) => /[%!"\x00-\x1f\x7f]|\\$/.test(arg);
+
+/**
  * The commands to run after a created project, in order, each in the project folder: installing
  * pnpm when there is none (`setup`), then the install when it was skipped, the build and the tests.
  */

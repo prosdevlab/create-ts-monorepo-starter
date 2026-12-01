@@ -176,7 +176,38 @@ describe('switchFailure', () => {
       required: { pnpm: '12.15.0' },
       found: { pnpm: '10.28.0' },
     });
-    expect(error.lines).toContain(`Fix: node ${installer}`);
+    expect(error.lines).toContain(`Fix: node '${installer}'`);
+  });
+
+  it('quotes the fix line for the shell it is pasted into', () => {
+    const line = (installer: string, platform: NodeJS.Platform) =>
+      switchFailure('pnpm@12.15.0', '10.28.0', '', installer, platform).lines[0];
+    expect(line('/Users/Ada Lovelace/pnpm/install.js', 'darwin')).toBe(
+      "Fix: node '/Users/Ada Lovelace/pnpm/install.js'"
+    );
+    expect(line("/home/o'brien/pnpm/install.js", 'linux')).toBe(
+      "Fix: node '/home/o'\\''brien/pnpm/install.js'"
+    );
+    expect(line('C:\\Users\\Ada Lovelace\\pnpm\\install.js', 'win32')).toBe(
+      'Fix: node "C:\\Users\\Ada Lovelace\\pnpm\\install.js"'
+    );
+  });
+
+  it('prints a path that needs no quotes as it is', () => {
+    const line = (installer: string, platform: NodeJS.Platform) =>
+      switchFailure('pnpm@12.15.0', '10.28.0', '', installer, platform).lines[0];
+    expect(line('/home/ada/pnpm/install.js', 'linux')).toBe('Fix: node /home/ada/pnpm/install.js');
+    expect(line('C:\\Users\\ada\\pnpm\\install.js', 'win32')).toBe(
+      'Fix: node C:\\Users\\ada\\pnpm\\install.js'
+    );
+  });
+
+  it('names the script without a command when cmd cannot quote its path', () => {
+    for (const installer of ['C:\\Users\\100%\\install.js', 'C:\\Users\\wow!\\install.js']) {
+      const error = switchFailure('pnpm@12.15.0', '10.28.0', '', installer, 'win32');
+      expect(error.lines[0]).toBe(`Fix: run pnpm's install script with node: ${installer}`);
+      expect(error.details.fixes).toEqual([{ argv: ['node', installer], scope: 'user' }]);
+    }
   });
 
   it('gives a page to read when there is no install script', () => {

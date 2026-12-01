@@ -1,22 +1,7 @@
 import { posix, win32 } from 'node:path';
 import { CliError, codeOf, type Failure, type Outcome, type Step } from './outcome.js';
 import { cliVersion, pnpmSpec } from './template.js';
-import { CANCELLED, CancelledError, shellQuote, type Ui } from './ui.js';
-
-/**
- * An argument as a shell reads it: `@scope` and `lib,cli` need no quotes; anything else goes to
- * `shellQuote`. `%` (cmd's variables) and `=` (zsh expands `=cmd` to a path) are quoted.
- */
-const quoteArg = (arg: string, platform: NodeJS.Platform) =>
-  /^[\w@+:,./-]+$/.test(arg) ? arg : shellQuote(arg, platform);
-
-/**
- * What cmd can't quote: it expands `%VAR%` and, with delayed expansion, `!VAR!`, even inside double
- * quotes; a `"` ends the quotes; a control character can end the line; a trailing `\` (a share
- * root keeps one) escapes the closing quote.
- */
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what it matches.
-const cmdUnsafe = (arg: string) => /[%!"\x00-\x1f\x7f]|\\$/.test(arg);
+import { CANCELLED, CancelledError, cmdUnsafe, quoteArg, type Ui } from './ui.js';
 
 /** The failures whose text gains a retry line; the pnpm ones already say "run this command again". */
 const RETRY_LINE: ReadonlySet<string> = new Set(['install-failed', 'interrupted']);
