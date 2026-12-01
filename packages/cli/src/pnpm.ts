@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join } from 'node:path';
 import { CliError, type Details, type Fix } from './outcome.js';
 import { redact } from './redact.js';
 import { pnpmSpec } from './template.js';
+import { cmdUnsafe, quoteArg } from './ui.js';
 
 export type PnpmStatus =
   | { kind: 'ok'; version: string }
@@ -263,12 +264,24 @@ export function switchInstaller(output: string): string | undefined {
   return tools === undefined ? undefined : join(tools, 'node_modules', 'pnpm', 'install.js');
 }
 
+/**
+ * The text fix for a pnpm command, quoted for the user's shell so a path with a space pastes as
+ * one argument. On Windows, a path cmd can't quote gets no command: the line names the script.
+ */
+function fixLine(argv: string[], platform: NodeJS.Platform): string {
+  if (platform === 'win32' && argv.some(cmdUnsafe)) {
+    return `Fix: run pnpm's install script with node: ${argv.at(-1)}`;
+  }
+  return `Fix: ${argv.map((arg) => quoteArg(arg, platform)).join(' ')}`;
+}
+
 /** The stop for a failed switch: pnpm's words, the fix (`installer`, or the README), and a retry. */
 export function switchFailure(
   spec: string,
   found: string,
   output: string,
-  installer?: string
+  installer?: string,
+  platform: NodeJS.Platform = process.platform
 ): ToolchainError {
   const version = spec.slice('pnpm@'.length);
   const said = output
@@ -286,7 +299,7 @@ export function switchFailure(
     [
       ...said.map((line) => `pnpm: ${line}`),
       'argv' in fix
-        ? `Fix: ${fix.argv.join(' ')}`
+        ? fixLine(fix.argv, platform)
         : `Fix your pnpm so it can switch to ${version}: ${fix.see}`,
       'Then run this command again. Nothing was created.',
     ],

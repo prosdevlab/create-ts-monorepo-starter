@@ -58,7 +58,8 @@ In the order a run touches them:
   which reads `--json` from the raw arguments, so an argument that doesn't parse still gets an object.
 - `names.ts`: folder to package name, and scope normalization.
 - `ui.ts`: the prompts (`createAsk`, @clack/prompts), two outputs (clack for terminals; plain for pipes, CI and
-  `NO_COLOR`), the help and version text, and `nextSteps`, the commands after a created project (the text checklist
+  `NO_COLOR`), the help and version text, the quoting for pasted commands (`shellQuote`, `quoteArg`, `cmdUnsafe`; the
+  `Retry:` and `Fix:` lines use them), and `nextSteps`, the commands after a created project (the text checklist
   and the `--json` `next` field both use it).
 - `run.ts`: the orchestration: generate into a temporary folder, `git init`, install, lockfile check, first commit,
   then move into place. `leftBehind` says what a failed or interrupted run left, from the phase and a read of the disk.
