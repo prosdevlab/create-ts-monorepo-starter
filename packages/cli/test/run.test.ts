@@ -1297,3 +1297,94 @@ describe('on Ctrl-C while pnpm switches, with the real handler', () => {
     }
   });
 });
+
+describe('on Ctrl-C while a failed run cleans up, with the real handler', () => {
+  /**
+   * Fails the run with `failing`, and fires the signal from the cleanup's `rm`, which then never
+   * returns, as a real exit would leave it.
+   */
+  const ctrlC = async (
+    failing: Partial<RunDeps>,
+    runPlan: RunPlan = plan(),
+    removeFails: (path: string) => boolean = () => false
+  ) => {
+    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    let fire: () => void = () => undefined;
+    const outcomes: Outcome[] = [];
+    const runDeps = deps({
+      ...failing,
+      rm: (() => {
+        fire();
+        return new Promise<never>(() => undefined);
+      }) as unknown as RunDeps['rm'],
+      onInterrupt,
+      interruptDeps: {
+        on: (handler) => {
+          fire = handler;
+          return () => undefined;
+        },
+        live: () => false,
+        remove: (path) => {
+          if (removeFails(path)) throw new Error('EBUSY');
+          rmSync(path, { recursive: true, force: true });
+        },
+      },
+      onOutcome: (outcome) => outcomes.push(outcome),
+    });
+    void run(runPlan, recordingUi(), runDeps);
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    const [outcome] = outcomes as [Outcome];
+    return outcome;
+  };
+  const installFails = { exec: fakeExec({ 'pnpm install': { code: 1, stdout: 'ERR_PNPM_X' } }) };
+
+  it('reports the failed install, with its output and exit code, not interrupted', async () => {
+    const outcome = await ctrlC(installFails);
+    expect(outcome).toMatchObject({
+      ok: false,
+      error: { code: 'install-failed', output: ['ERR_PNPM_X'] },
+      left: { target: 'missing' },
+    });
+    expect(process.exit).toHaveBeenCalledWith(4);
+    expect(leftovers()).toEqual([]);
+    expect(retryStep(outcome, plan(), root)).toBeDefined();
+  });
+
+  it("names the folder it couldn't remove, and offers no retry", async () => {
+    const outcome = await ctrlC(installFails, plan(), (path) => path.includes('.tmp-'));
+    const [temp] = leftovers();
+    try {
+      expect(temp).toMatch(/^\.my-tools\.tmp-/);
+      const path = join(root, temp ?? '');
+      expect(outcome).toMatchObject({ error: { code: 'install-failed' }, left: { temp: path } });
+      expect(outcome.ok ? [] : outcome.error.lines).toContain(
+        `Couldn't delete the temporary folder ${path}: delete it yourself.`
+      );
+      expect(retryStep(outcome, plan(), root)).toBeUndefined();
+      expect(process.exit).toHaveBeenCalledWith(4);
+    } finally {
+      rmSync(join(root, temp ?? 'none'), { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a backup in flight unknown, and the failure its code', async () => {
+    const target = join(root, 'my-tools');
+    mkdirSync(target);
+    writeFileSync(join(target, 'mine.txt'), 'keep me');
+    const outcome = await ctrlC(
+      {
+        backUp: async (_target, _now, options) => {
+          options?.onPath?.(join(root, 'my-tools.backup-x'));
+          throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+        },
+      },
+      plan({ replace: true })
+    );
+    expect(outcome).toMatchObject({
+      error: { code: 'backup-failed' },
+      left: { target: 'unknown' },
+    });
+    expect(retryStep(outcome, plan({ replace: true }), root)).toBeUndefined();
+    expect(process.exit).toHaveBeenCalledWith(1);
+  });
+});

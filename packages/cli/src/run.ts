@@ -11,6 +11,7 @@ import {
   coded,
   type Details,
   type ErrorCode,
+  exitCode,
   type Fix,
   type Left,
   type Outcome,
@@ -26,7 +27,7 @@ import {
   type UsablePnpm,
 } from './pnpm.js';
 import { redact } from './redact.js';
-import { renderText } from './report.js';
+import { failureFrom, renderText } from './report.js';
 import { cliVersion, pnpmSpec, templateDir, templateLabel } from './template.js';
 import { CANCELLED, type Ui } from './ui.js';
 import {
@@ -153,8 +154,19 @@ type Phase =
   | { at: 'moving'; backup?: string };
 
 /** What a failure or a Ctrl-C says about a temporary folder it couldn't delete. */
-export const leftoverLine = (temp: string) =>
+const leftoverLine = (temp: string) =>
   `Couldn't delete the temporary folder ${temp}: delete it yourself.`;
+
+/**
+ * The outcome of a failed run: the failure, with what it left. A folder the run couldn't delete, and a
+ * pnpm a Ctrl-C couldn't stop, get a line too. `execute` and the interrupt handler both build it here.
+ */
+export function failedOutcome(error: unknown, left?: Left): Outcome & { ok: false } {
+  const failure = failureFrom(error);
+  if (left?.temp) failure.lines = [...failure.lines, leftoverLine(left.temp)];
+  if (left?.running) failure.lines = [...failure.lines, 'pnpm may still be running in it.'];
+  return { ok: false, error: failure, ...(left && { left }) };
+}
 
 /** The line a Ctrl-C prints: "nothing was written" holds only until the backup starts. */
 function cancelMessage(
@@ -273,6 +285,8 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
   };
   // `checkSwitch`'s folder: an interrupt while pnpm switches leaves it for the handler to remove.
   const scratch: string[] = [];
+  // Set when the run has failed and is cleaning up: a Ctrl-C then reports this failure, not `interrupted`.
+  let failing: { error: unknown } | undefined;
   const unregister = (deps.onInterrupt ?? onInterrupt)(temp, {
     ...deps.interruptDeps,
     scratch: () => scratch,
@@ -280,6 +294,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       interrupted = true;
     },
     exit: (code, outcome) => {
+      let status = code;
       try {
         ui.stop();
         const facts = {
@@ -297,16 +312,19 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
         } catch {
           left = { target: 'unknown', ...facts };
         }
-        const [title, lines] = cancelMessage(phase, plan, temp, outcome);
-        const interrupted: Outcome = {
-          ok: false,
-          error: { code: 'interrupted', title, lines, fixes: [] },
-          left,
-        };
-        let reported: Outcome = interrupted;
+        let ending: Outcome;
+        if (failing) {
+          ending = failedOutcome(failing.error, left);
+          // A failure keeps its own exit code: the Ctrl-C only cut its cleanup short.
+          status = exitCode(ending);
+        } else {
+          const [title, lines] = cancelMessage(phase, plan, temp, outcome);
+          ending = { ok: false, error: { code: 'interrupted', title, lines, fixes: [] }, left };
+        }
+        let reported: Outcome = ending;
         try {
-          if (deps.report) reported = deps.report(interrupted);
-          else renderText(interrupted, ui);
+          if (deps.report) reported = deps.report(ending);
+          else renderText(ending, ui);
         } catch {}
         try {
           deps.onOutcome?.(reported);
@@ -318,7 +336,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
           }
         } catch {}
       } finally {
-        process.exit(code);
+        process.exit(status);
       }
     },
   });
@@ -465,6 +483,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       ...(backup && { backup }),
     };
   } catch (error) {
+    if (!interrupted) failing = { error };
     let left: Left;
     try {
       left = leftBehind(phase, before, probe, plan.target);

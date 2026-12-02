@@ -89,7 +89,8 @@ Each of these is tested. Don't change one without a test that shows the new beha
 - **Interrupts leave nothing half-done.** SIGINT, SIGTERM and SIGHUP stop pnpm and everything it started (its process
   group; `taskkill /T` on Windows), remove the temporary folder and `checkSwitch`'s folder, and report what's left.
   Child processes run detached for this reason. Once a backup path is picked, a rename to it may still be in flight, so
-  a Ctrl-C then reports the target as `unknown`, never `unchanged`, and offers no retry.
+  a Ctrl-C then reports the target as `unknown`, never `unchanged`, and offers no retry. A Ctrl-C after the run has
+  failed, while it cleans up, reports that failure with its own exit code.
 - **The installed lockfile is a subset of the template's.** Installs run with `--no-frozen-lockfile` (a `CI` variable
   would otherwise make every install fail), so `assertLockfileSubset` is the guard: a version the template didn't test
   never lands.
