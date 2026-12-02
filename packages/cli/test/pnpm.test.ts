@@ -170,7 +170,7 @@ describe('switchFailure', () => {
 
   it('gives the fix as one argument per word, a path with a space kept whole', () => {
     const installer = '/Users/Ada Lovelace/pnpm/install.js';
-    const error = switchFailure('pnpm@12.15.0', '10.28.0', '', installer);
+    const error = switchFailure('pnpm@12.15.0', '10.28.0', '', installer, 'darwin');
     expect(error.details).toEqual({
       fixes: [{ argv: ['node', installer], scope: 'user' }],
       required: { pnpm: '12.15.0' },
