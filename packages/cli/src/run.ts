@@ -22,7 +22,9 @@ import {
   defaultExec,
   detectPnpm,
   type Exec,
+  hasLiveChildren,
   installCommand,
+  stopChildren,
   tooOld,
   type UsablePnpm,
 } from './pnpm.js';
@@ -87,6 +89,8 @@ export interface RunDeps {
   interruptDeps?: InterruptDeps;
   /** The folder the user's shell stands in; a backup never renames it. */
   cwd?: string;
+  /** How long a Ctrl-C waits for the template copy to stop, in milliseconds: 5000. */
+  copyTimeout?: number;
   /** Milliseconds, for timing the install: `performance.now`. */
   clock?: () => number;
   /** A synchronous read of one path; `leftBehind` reads the disk through it. */
@@ -257,6 +261,17 @@ export function leftOf(error: unknown): Left | undefined {
 const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
+/** Resolves when `work` settles, either way, or after `ms`, whichever comes first. */
+function settled(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<void>((done) => {
+    timer = setTimeout(done, ms);
+  });
+  return Promise.race([work.then(noop, noop), late]).finally(() => clearTimeout(timer));
+}
+
+const noop = () => undefined;
+
 /** Generates, installs and commits in a temporary folder, then moves it to `plan.target`. */
 export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<RunResult> {
   const baseExec = deps.exec ?? defaultExec;
@@ -287,8 +302,24 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
   const scratch: string[] = [];
   // Set when the run has failed and is cleaning up: a Ctrl-C then reports this failure, not `interrupted`.
   let failing: { error: unknown } | undefined;
+  // The template copy while it runs. A Ctrl-C stops it and waits, so no file call it already started
+  // can recreate the temporary folder after the handler removed it.
+  const copy = new AbortController();
+  let copying: Promise<void> | undefined;
+  const children = deps.interruptDeps?.live ?? hasLiveChildren;
+  const stopAll = deps.interruptDeps?.stop ?? (() => stopChildren({ timeout: 5000 }));
   const unregister = (deps.onInterrupt ?? onInterrupt)(temp, {
     ...deps.interruptDeps,
+    live: () => copying !== undefined || children(),
+    // `stopped` is about pnpm and its children: `left.running` says whether they may still run.
+    stop: async () => {
+      copy.abort();
+      const [stopped] = await Promise.all([
+        children() ? stopAll() : true,
+        copying && settled(copying, deps.copyTimeout ?? 5000),
+      ]);
+      return stopped;
+    },
     scratch: () => scratch,
     onStart: () => {
       interrupted = true;
@@ -351,7 +382,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       await checkSwitch(spec, pnpm.version, exec, undefined, undefined, (dir) => scratch.push(dir));
     }
 
-    await (deps.generate ?? generate)({
+    copying = (deps.generate ?? generate)({
       from,
       to: temp,
       folderName: plan.folderName,
@@ -359,7 +390,13 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       holder: plan.holder,
       year: plan.now.getFullYear(),
       keep: plan.keep,
+      signal: copy.signal,
     });
+    try {
+      await copying;
+    } finally {
+      copying = undefined;
+    }
     const kept = EXAMPLES.filter((example) => plan.keep.includes(example));
     const removed = EXAMPLES.filter((example) => !plan.keep.includes(example));
     const packages = kept.flatMap((example) => PACKAGES[example].map((p) => `${plan.scope}/${p}`));
@@ -483,7 +520,10 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       ...(backup && { backup }),
     };
   } catch (error) {
-    if (!interrupted) failing = { error };
+    // After a signal the handler owns the exit, and an error here (the stopped copy's) isn't a
+    // failure. Waiting forever keeps the handler registered: `finally` would unregister it.
+    if (interrupted) await never;
+    failing = { error };
     let left: Left;
     try {
       left = leftBehind(phase, before, probe, plan.target);

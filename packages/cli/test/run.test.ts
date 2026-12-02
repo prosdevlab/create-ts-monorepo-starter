@@ -1388,3 +1388,67 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
     expect(process.exit).toHaveBeenCalledWith(1);
   });
 });
+
+describe('on Ctrl-C while the template copies, with the real handler', () => {
+  const ctrlC = async (
+    generate: (fire: () => void) => RunDeps['generate'],
+    extra: Partial<RunDeps> = {}
+  ) => {
+    vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    let fire: () => void = () => undefined;
+    const outcomes: Outcome[] = [];
+    const runDeps = deps({
+      generate: generate(() => fire()),
+      onInterrupt,
+      interruptDeps: {
+        on: (handler) => {
+          fire = handler;
+          return () => undefined;
+        },
+        live: () => false,
+      },
+      onOutcome: (outcome) => outcomes.push(outcome),
+      ...extra,
+    });
+    void run(plan(), recordingUi(), runDeps);
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    return outcomes[0] as Outcome;
+  };
+
+  it('waits for a file call in flight before removing the folder', async () => {
+    let done = false;
+    const outcome = await ctrlC((fire) => async (input) => {
+      try {
+        await mkdir(input.to);
+        fire();
+        // A call the copy started before the signal lands after it, and recreates the folder.
+        await new Promise((wake) => setTimeout(wake, 20));
+        await mkdir(input.to, { recursive: true });
+        await writeFile(join(input.to, 'late.txt'), 'late');
+        input.signal?.throwIfAborted();
+      } finally {
+        done = true;
+      }
+    });
+    await vi.waitFor(() => expect(done).toBe(true));
+    expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
+    expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
+    expect(leftovers()).toEqual([]);
+    expect(process.exit).toHaveBeenCalledWith(130);
+  });
+
+  it("gives up on a copy that doesn't stop, and still exits 130", async () => {
+    const outcome = await ctrlC(
+      (fire) => async (input) => {
+        await mkdir(input.to);
+        fire();
+        return new Promise<never>(() => undefined);
+      },
+      { copyTimeout: 10 }
+    );
+    expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
+    expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
+    expect(leftovers()).toEqual([]);
+    expect(process.exit).toHaveBeenCalledWith(130);
+  });
+});

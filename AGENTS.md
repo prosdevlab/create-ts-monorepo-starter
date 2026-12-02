@@ -67,7 +67,7 @@ In the order a run touches them:
   `packageManager`, and the dotfile renames (`_gitignore`).
 - `generate.ts`: copies the template; removes unpicked examples and template-only files; applies markers; renames
   `@monorepo/` to the scope; rewrites the identity lines (README, LICENSE). Throws `Template changed: ...` when an
-  expected line is missing.
+  expected line is missing. Once its `signal` is aborted, it starts no new file call and rejects.
 - `markers.ts`: removes `example:NAME` and `template-only` blocks, with the same patterns as the template's
   `scripts/check-examples.mjs`.
 - `pnpm.ts`: detects pnpm, checks before anything is generated that it can switch to the template's pnpm
@@ -87,7 +87,7 @@ Each of these is tested. Don't change one without a test that shows the new beha
   (`.<name>.tmp-<hex>`, same volume so the final rename is atomic). An existing folder is moved aside only at the final
   step, and only with `--force` or a Yes; it's never deleted. On failure the temporary folder is removed.
 - **Interrupts leave nothing half-done.** SIGINT, SIGTERM and SIGHUP stop pnpm and everything it started (its process
-  group; `taskkill /T` on Windows), remove the temporary folder and `checkSwitch`'s folder, and report what's left.
+  group; `taskkill /T` on Windows), stop the template copy and wait for it (up to 5 seconds), remove the temporary folder and `checkSwitch`'s folder, and report what's left.
   Child processes run detached for this reason. Once a backup path is picked, a rename to it may still be in flight, so
   a Ctrl-C then reports the target as `unknown`, never `unchanged`, and offers no retry. A Ctrl-C after the run has
   failed, while it cleans up, reports that failure with its own exit code.
