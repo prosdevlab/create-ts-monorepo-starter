@@ -1306,7 +1306,8 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
   const ctrlC = async (
     failing: Partial<RunDeps>,
     runPlan: RunPlan = plan(),
-    removeFails: (path: string) => boolean = () => false
+    removeFails: (path: string) => boolean = () => false,
+    children: Pick<NonNullable<RunDeps['interruptDeps']>, 'live' | 'stop'> = { live: () => false }
   ) => {
     vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     let fire: () => void = () => undefined;
@@ -1323,7 +1324,7 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
           fire = handler;
           return () => undefined;
         },
-        live: () => false,
+        ...children,
         remove: (path) => {
           if (removeFails(path)) throw new Error('EBUSY');
           rmSync(path, { recursive: true, force: true });
@@ -1367,7 +1368,7 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
     }
   });
 
-  it('keeps a backup in flight unknown, and the failure its code', async () => {
+  it('reports a failed backup as the same failure would, folder unchanged', async () => {
     const target = join(root, 'my-tools');
     mkdirSync(target);
     writeFileSync(join(target, 'mine.txt'), 'keep me');
@@ -1380,12 +1381,26 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
       },
       plan({ replace: true })
     );
+    // The backup threw only after its renames settled: nothing is in flight, so the read stands.
     expect(outcome).toMatchObject({
       error: { code: 'backup-failed' },
-      left: { target: 'unknown' },
+      left: { target: 'unchanged' },
     });
-    expect(retryStep(outcome, plan({ replace: true }), root)).toBeUndefined();
     expect(process.exit).toHaveBeenCalledWith(1);
+  });
+
+  it("says pnpm may still be running when it couldn't be stopped, and offers no retry", async () => {
+    const outcome = await ctrlC(installFails, plan(), () => false, {
+      live: () => true,
+      stop: async () => false,
+    });
+    expect(outcome).toMatchObject({
+      error: { code: 'install-failed' },
+      left: { target: 'missing', running: true },
+    });
+    expect(outcome.ok ? [] : outcome.error.lines).toContain('pnpm may still be running in it.');
+    expect(retryStep(outcome, plan(), root)).toBeUndefined();
+    expect(process.exit).toHaveBeenCalledWith(4);
   });
 });
 
@@ -1411,16 +1426,18 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
       ...extra,
     });
     void run(plan(), recordingUi(), runDeps);
-    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1), { timeout: 5000 });
     return outcomes[0] as Outcome;
   };
 
   it('waits for a file call in flight before removing the folder', async () => {
     let done = false;
+    let aborted: boolean | undefined;
     const outcome = await ctrlC((fire) => async (input) => {
       try {
         await mkdir(input.to);
         fire();
+        aborted = input.signal?.aborted;
         // A call the copy started before the signal lands after it, and recreates the folder.
         await new Promise((wake) => setTimeout(wake, 20));
         await mkdir(input.to, { recursive: true });
@@ -1431,6 +1448,7 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
       }
     });
     await vi.waitFor(() => expect(done).toBe(true));
+    expect(aborted).toBe(true);
     expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
     expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
     expect(leftovers()).toEqual([]);
@@ -1438,15 +1456,19 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
   });
 
   it("gives up on a copy that doesn't stop, and still exits 130", async () => {
+    let exitedAtSignal: number | undefined;
     const outcome = await ctrlC(
       (fire) => async (input) => {
         await mkdir(input.to);
         fire();
+        // The handler waits for the copy: it hasn't exited yet.
+        exitedAtSignal = vi.mocked(process.exit).mock.calls.length;
         return new Promise<never>(() => undefined);
       },
       { copyTimeout: 10 }
     );
     expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
+    expect(exitedAtSignal).toBe(0);
     expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
     expect(leftovers()).toEqual([]);
     expect(process.exit).toHaveBeenCalledWith(130);

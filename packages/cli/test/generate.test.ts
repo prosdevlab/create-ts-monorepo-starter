@@ -169,7 +169,7 @@ describe('generate, stopped by its signal', () => {
     const to = join(tempDir(), 'out');
     const controller = new AbortController();
     controller.abort();
-    await expect(stopped(to, controller.signal)).rejects.toThrow();
+    await expect(stopped(to, controller.signal)).rejects.toBe(controller.signal.reason);
     expect(existsSync(to)).toBe(false);
   });
 
@@ -184,6 +184,16 @@ describe('generate, stopped by its signal', () => {
     await expect(stopped(to, abortsOn(10))).rejects.toThrow('stopped');
     expect(files(to).length).toBeLessThan(files(templateDir()).length);
     // The dotfile renames come after the copy.
+    expect(existsSync(join(to, '.gitignore'))).toBe(false);
+  });
+
+  it('starts no later step when stopped just after the copy', async () => {
+    const to = join(tempDir(), 'out');
+    // One check before the copy, one per entry (the folder itself first), then the first after it.
+    const entries = readdirSync(templateDir(), { recursive: true }).length + 1;
+    await expect(stopped(to, abortsOn(entries + 2))).rejects.toThrow('stopped');
+    expect(files(to)).toEqual(files(templateDir()));
+    expect(existsSync(join(to, '_gitignore'))).toBe(true);
     expect(existsSync(join(to, '.gitignore'))).toBe(false);
   });
 });

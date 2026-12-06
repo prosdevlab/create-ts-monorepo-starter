@@ -337,7 +337,13 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
           left = { ...leftBehind(phase, before, probe, plan.target), ...facts };
           // Once the backup path is picked, a rename to it may still be in flight: a folder that
           // reads as untouched may not stay that way, so it can't be called unchanged (or retried).
-          if (phase.at === 'backing-up' && phase.backup && left.target === 'unchanged') {
+          // A failed backup has settled every rename before it threw, so the disk read stands.
+          if (
+            !failing &&
+            phase.at === 'backing-up' &&
+            phase.backup &&
+            left.target === 'unchanged'
+          ) {
             left = { ...left, target: 'unknown' };
           }
         } catch {
@@ -397,6 +403,8 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     } finally {
       copying = undefined;
     }
+    // A signal during the copy's last file call lets it finish: the handler owns the exit from here.
+    if (interrupted) await never;
     const kept = EXAMPLES.filter((example) => plan.keep.includes(example));
     const removed = EXAMPLES.filter((example) => !plan.keep.includes(example));
     const packages = kept.flatMap((example) => PACKAGES[example].map((p) => `${plan.scope}/${p}`));
@@ -535,6 +543,8 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     } catch {
       // The run's own error is the one to show; `left.temp` says what stayed behind.
     }
+    // A signal during the removal reports this failure from the handler, which owns the exit.
+    if (interrupted) await never;
     try {
       if (probe(temp) !== 'missing') left = { ...left, temp };
     } catch {
