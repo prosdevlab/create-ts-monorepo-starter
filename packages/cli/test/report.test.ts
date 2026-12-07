@@ -1,4 +1,6 @@
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Planned } from '../src/dryrun';
 import type { Outcome } from '../src/outcome';
 import { tooOld } from '../src/pnpm';
 import { failureFrom, renderText, usageFailure } from '../src/report';
@@ -164,6 +166,92 @@ describe('renderText', () => {
     };
     renderText({ ok: true, kind: 'checked', pnpm: { kind: 'none' }, warnings: [warning] }, none.ui);
     expect(none.calls).toEqual(["warn: pnpm isn't installed | a | b"]);
+  });
+
+  describe('a dry run', () => {
+    const version = pnpmSpec().slice('pnpm@'.length);
+    const target = resolve('/work/my-tools');
+    const plan = {
+      target,
+      folder: 'my-tools',
+      folderName: 'my-tools',
+      scope: '@my-tools',
+      keep: ['lib' as const],
+      git: true,
+      install: true,
+      now: new Date(2026, 11, 7, 9, 5, 0),
+      holder: 'Ada',
+    };
+    const planned = (overrides: Partial<Planned> = {}, planOverrides = {}): Outcome => {
+      const p: Planned = {
+        target: 'missing',
+        git: 'commit',
+        pnpm: { kind: 'ok', version: '10.28.0' },
+        files: ['a', 'b', 'c'],
+        warnings: [],
+        ...overrides,
+      };
+      return {
+        ok: true,
+        kind: 'planned',
+        plan: { ...plan, ...planOverrides },
+        planned: p,
+        warnings: p.warnings,
+      };
+    };
+
+    it('says what the real run would do, and that nothing was created', () => {
+      const { calls, ui } = recording();
+      renderText(planned(), ui);
+      expect(calls).toEqual([
+        `step: Would create ${target}`,
+        'step: Would initialize git with a first commit',
+        `step: Would install dependencies with pnpm ${version}`,
+        'step: Would write 3 files',
+        `step: Not checked: whether pnpm 10.28.0 can switch to pnpm ${version}`,
+        'step: Dry run: nothing was created',
+      ]);
+    });
+
+    it("words a missing git identity ahead of time, not as the real run's warning", () => {
+      const { calls, ui } = recording();
+      const warning = {
+        code: 'git-no-identity',
+        title: 'Initialized git without a commit',
+        lines: [],
+        fixes: [],
+      };
+      renderText(planned({ git: 'init-only', warnings: [warning] }), ui);
+      expect(calls).toContain(
+        'step: Would initialize git without a commit: git has no user.name or user.email'
+      );
+      expect(calls.join('\n')).not.toContain('Initialized git');
+    });
+
+    it('names the backup, shows the warnings, and skips the switch line without pnpm', () => {
+      const { calls, ui } = recording();
+      const warning = {
+        code: 'pnpm-missing',
+        title: "pnpm isn't installed",
+        lines: ['l'],
+        fixes: [],
+      };
+      renderText(
+        planned(
+          { target: 'not-empty', git: 'off', pnpm: { kind: 'none' }, warnings: [warning] },
+          { git: false, install: false, replace: true }
+        ),
+        ui
+      );
+      expect(calls).toEqual([
+        "warn: pnpm isn't installed | l",
+        `step: Would create ${target}`,
+        'step: Would move the existing folder aside to my-tools.backup-20261207-090500',
+        'step: Would update the lockfile through npm exec',
+        'step: Would write 3 files',
+        'step: Dry run: nothing was created',
+      ]);
+    });
   });
 
   it('closes a created project with the outro', () => {

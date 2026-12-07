@@ -1,3 +1,4 @@
+import type { Planned } from './dryrun.js';
 import type { PnpmStatus } from './pnpm.js';
 import type { RunPlan, RunResult } from './run.js';
 
@@ -143,5 +144,6 @@ export interface Failure {
 /** How a run ended: what happened, what it left behind, and for a failure, a code. */
 export type Outcome =
   | { ok: true; kind: 'created'; plan: RunPlan; result: RunResult; warnings: Problem[]; left: Left }
+  | { ok: true; kind: 'planned'; plan: RunPlan; planned: Planned; warnings: Problem[] }
   | { ok: true; kind: 'checked'; pnpm: PnpmStatus; warnings: Problem[] }
   | { ok: false; error: Failure; left?: Left; retry?: Step };

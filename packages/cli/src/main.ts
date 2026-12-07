@@ -1,6 +1,7 @@
 import { readdir } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { EXAMPLES, type Options, parseArgv, wantsJson } from './args.js';
+import { type DryRunDeps, dryRun } from './dryrun.js';
 import { writeAll } from './emit.js';
 import { gitIdentity } from './git.js';
 import { jsonLine, versionJson } from './json.js';
@@ -105,6 +106,8 @@ export interface MainIo {
   exec?: Exec;
   /** Passed to `run`. */
   runDeps?: RunDeps;
+  /** Passed to `dryRun`; its `exec` and `onDir` are the command's own. */
+  dryRunDeps?: Omit<DryRunDeps, 'exec' | 'onDir'>;
   /** Passed to the command-level interrupt handler (stop, remove, on, exit, ...). */
   interruptDeps?: InterruptDeps;
   /** Writes the `--json` line (the object and its newline) to stdout; by default, synchronously. */
@@ -381,6 +384,10 @@ async function command(options: Options, io: MainIo & { ui: Ui }, g: Guard): Pro
       plan.replace = true;
     }
     plan ??= await askPlan(createAsk(io.prompts), cwd, options, now, holder);
+    if (options.dryRun) {
+      const planned = await dryRun(plan, { ...io.dryRunDeps, exec: g.exec, onDir: g.onDir });
+      return { ok: true, kind: 'planned', plan, planned, warnings: planned.warnings };
+    }
     const resolved = plan;
     // The interrupt handler prints through this, so an interrupt gets the same retry as a failure.
     const report = (outcome: Outcome): Outcome => {

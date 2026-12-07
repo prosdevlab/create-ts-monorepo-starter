@@ -59,7 +59,7 @@ npm create ts-monorepo-starter@latest my-tools -- -y --dry-run
 It runs every check that only reads, and fails the way the real run would: a folder that isn't empty without
 `--force`, or a pnpm too old to use, gives the same message and [exit code](#exit-codes). Exit code 0 means the real
 run would get past every one of those checks. It prints the package name and scope, the examples, whether the folder
-would be moved aside, what git and the install would do, and how many files it would write.
+would be moved aside, what git and the install would do, and how many files the template would give the project.
 
 The one check it skips is whether your pnpm can switch to the template's pnpm: that check can download pnpm. Run
 `--check` for it. So a dry run that passes can still be followed by a real run that stops with exit code 3.
@@ -156,7 +156,8 @@ Every object has `schemaVersion`, `ok`, `kind` (`created`, `planned`, `checked`,
   - **`install`**: `{ "with": "pnpm" | "npm-exec", "lockfileOnly": boolean }`. `npm-exec` means no pnpm was found, so
     the real run would install with a temporary pnpm through `npm exec`.
   - **`pnpm.switch`**: `not-checked`. A dry run never runs the switch check; `--check` does.
-  - **`files`**: every file the real run would write, relative to `project.path`, with `/` on every system, sorted.
+  - **`files`**: every file the template gives the project, before git and the install add theirs: relative to
+    `project.path`, with `/` on every system, sorted.
   - **`warnings`**: the warnings the real run would give, such as a missing git identity.
 
   A dry run that fails is an ordinary failure, with the same `error.code` and exit code as the real run, and no `left`.

@@ -147,6 +147,66 @@ describe('toJson', () => {
     expect(object).toMatchObject({ install: { ran: false, seconds: 0 } });
   });
 
+  it('maps a dry run as planned, never as created, and never the plan internals', () => {
+    const files = ['a.txt', 'packages/lib/index.ts'];
+    const object = json({
+      ok: true,
+      kind: 'planned',
+      plan: plan({ replace: true }),
+      planned: {
+        target: 'not-empty',
+        git: 'init-only',
+        pnpm: { kind: 'ok', version: '10.28.0' },
+        files,
+        warnings: [],
+      },
+      warnings: [],
+    });
+    expect(object).toStrictEqual({
+      schemaVersion: 1,
+      cli,
+      ok: true,
+      kind: 'planned',
+      project: {
+        path: target,
+        folder: 'my-tools',
+        name: 'my-tools',
+        scope: '@my-tools',
+        examples: { kept: ['lib', 'cli'], removed: ['web'] },
+      },
+      target: 'not-empty',
+      git: 'init-only',
+      install: { with: 'pnpm', lockfileOnly: false },
+      pnpm: { found: '10.28.0', pinned, switch: 'not-checked' },
+      files,
+      warnings: [],
+    });
+    expect(object.kind === 'planned' && object.files).not.toBe(files);
+  });
+
+  it('maps a dry run without pnpm: npm exec, and the lockfile only with --no-install', () => {
+    const warning = { code: 'pnpm-missing', title: 't', lines: ['l'], fixes: [] };
+    expect(
+      json({
+        ok: true,
+        kind: 'planned',
+        plan: plan({ install: false }),
+        planned: {
+          target: 'missing',
+          git: 'commit',
+          pnpm: { kind: 'none' },
+          files: [],
+          warnings: [warning],
+        },
+        warnings: [warning],
+      })
+    ).toMatchObject({
+      install: { with: 'npm-exec', lockfileOnly: true },
+      pnpm: { found: null, switch: 'not-checked' },
+      warnings: [warning],
+    });
+  });
+
   it('maps --check, ready and without pnpm', () => {
     expect(
       json({ ok: true, kind: 'checked', pnpm: { kind: 'ok', version: '10.28.0' }, warnings: [] })
