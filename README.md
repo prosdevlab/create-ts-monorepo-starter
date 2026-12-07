@@ -47,6 +47,24 @@ Scripts and agents that read the result should add `--json`: see [For agents](#f
   `<folder>.backup-<date>` first. Nothing you own is deleted.
 - **Stopping it:** Ctrl-C before the final move leaves nothing behind. If you stop it later, the CLI says what's left.
 
+### Trying it first
+
+`--dry-run` shows what the same command would do, and changes nothing: it writes no files, moves no folder, and runs
+neither git nor the install.
+
+```bash
+npm create ts-monorepo-starter@latest my-tools -- -y --dry-run
+```
+
+It runs every check that only reads, and fails the way the real run would: a folder that isn't empty without
+`--force`, or a pnpm too old to use, gives the same message and [exit code](#exit-codes). Exit code 0 means the real
+run would get past every one of those checks. It prints the package name and scope, the examples, whether the folder
+would be moved aside, what git and the install would do, and how many files it would write.
+
+The one check it skips is whether your pnpm can switch to the template's pnpm: that check can download pnpm. Run
+`--check` for it. So a dry run that passes can still be followed by a real run that stops with exit code 3.
+`--dry-run` and `--check` can't be combined.
+
 ### Options
 
 | Flag | What it does | Default |
@@ -59,6 +77,7 @@ Scripts and agents that read the result should add `--json`: see [For agents](#f
 | `--force` | Move a non-empty folder aside first | refuse (asks when interactive) |
 | `-y`, `--yes` | Accept every default, ask nothing | ask |
 | `--check` | Check that your pnpm can switch to the template's pnpm, and create nothing | |
+| `--dry-run` | Show what a run would do, and create nothing ([Trying it first](#trying-it-first)) | |
 | `--json` | Print one JSON object on stdout, and everything else on stderr; implies `-y` ([For agents](#for-agents)) | text |
 | `-h`, `--help` | Show the help | |
 | `-v`, `--version` | Show the CLI and template versions | |
@@ -98,7 +117,7 @@ The rules:
 6. Commands are argument arrays (`argv`), never shell strings, each with the folder to run it in.
 7. `--json` implies `-y`: it never prompts.
 
-Every object has `schemaVersion`, `ok`, `kind` (`created`, `checked`, `version` or `failed`) and
+Every object has `schemaVersion`, `ok`, `kind` (`created`, `planned`, `checked`, `version` or `failed`) and
 `cli: { version, template: { tag, commit } }`. A created project looks like this:
 
 ```json
@@ -128,6 +147,19 @@ Every object has `schemaVersion`, `ok`, `kind` (`created`, `checked`, `version` 
 ```
 
 - **`kind: "checked"`** (`--check`) has `pnpm` and `warnings`. **`kind: "version"`** (`--version`) has nothing more.
+- **`kind: "planned"`** (`--dry-run`) means nothing was created. Never treat it as `created`. It has `project`,
+  `pnpm` and `warnings` as a created project would, and:
+  - **`target`**: the folder as the dry run found it: `missing`, `empty`, or `not-empty`, which appears only with
+    `--force` and means the real run would move it aside first.
+  - **`git`**: what the real run would do: `commit`, `init-only` (no git identity: it would stage the files without
+    committing), `inside-repo`, `no-git` or `off`.
+  - **`install`**: `{ "with": "pnpm" | "npm-exec", "lockfileOnly": boolean }`. `npm-exec` means no pnpm was found, so
+    the real run would install with a temporary pnpm through `npm exec`.
+  - **`pnpm.switch`**: `not-checked`. A dry run never runs the switch check; `--check` does.
+  - **`files`**: every file the real run would write, relative to `project.path`, with `/` on every system, sorted.
+  - **`warnings`**: the warnings the real run would give, such as a missing git identity.
+
+  A dry run that fails is an ordinary failure, with the same `error.code` and exit code as the real run, and no `left`.
 - **`pnpm.found`** is the pnpm on this machine, or `null` when there is none. `pinned` is the version the template uses.
 - **`git`** is `committed`, `no-identity`, `no-git`, `inside-repo`, `off` or `failed`. `no-identity`, `no-git` and
   `failed` also add a warning.

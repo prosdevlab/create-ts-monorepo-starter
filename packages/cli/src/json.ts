@@ -30,6 +30,9 @@ type Project = {
 
 type GitJson = 'committed' | 'no-identity' | 'no-git' | 'inside-repo' | 'off' | 'failed';
 
+/** What a dry run expects git to do: `init-only` is `no-identity` ahead of time. */
+type GitPlanJson = 'commit' | 'init-only' | 'inside-repo' | 'no-git' | 'off';
+
 type JsonError = Problem & {
   code: ErrorCode;
   output?: string[];
@@ -53,6 +56,21 @@ export type JsonResult =
       warnings: Problem[];
       next: Step[];
       checklist: { item: string; readme: string }[];
+    })
+  | (Base & {
+      /** `--dry-run`: nothing was created. */
+      ok: true;
+      kind: 'planned';
+      project: Project;
+      /** `not-empty` only with `--force`: the real run would move it aside. */
+      target: 'missing' | 'empty' | 'not-empty';
+      git: GitPlanJson;
+      /** `npm-exec`: no pnpm was found, so a temporary one would install. */
+      install: { with: 'pnpm' | 'npm-exec'; lockfileOnly: boolean };
+      pnpm: PnpmJson & { switch: 'not-checked' };
+      /** Relative to `project.path`, `/`-separated on every system, sorted. */
+      files: string[];
+      warnings: Problem[];
     })
   | (Base & { ok: true; kind: 'checked'; pnpm: PnpmJson; warnings: Problem[] })
   | (Base & { ok: true; kind: 'version' })
