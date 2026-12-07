@@ -1,5 +1,12 @@
 # create-ts-monorepo-starter
 
+## 0.5.1
+
+### Patch Changes
+
+- 03f97a3: Bundle template v2.5.1 (https://github.com/prosdevlab/ts-monorepo-starter/releases/tag/v2.5.1). A new project's `biome.json` now names the schema of the Biome it installs, so `pnpm lint` no longer prints a schema-version notice.
+- 5330590: Bundle template v2.5.2 (https://github.com/prosdevlab/ts-monorepo-starter/releases/tag/v2.5.2). A new project's `.changeset/config.json` sets `"format": false`: with Changesets 3.1.0, its formatter runs Biome by the wrong command, and every `changeset version` failed.
+
 ## 0.5.0
 
 ### Minor Changes
