@@ -86,7 +86,7 @@ Every choice has a default good enough that the maintainer would accept it uncha
 
 ## Installing on any machine
 
-The CLI itself runs on Node 22.13 and later (the first 22.x whose `styleText` respects `NO_COLOR`; to verify), started with npm or pnpm; the generated project needs pnpm 12, which brings its own pinned Node 26. A spike on a fresh machine (Node 24.12.0, npm 11.6.2, empty home folder) on 2026-10-27 set these rules.
+The CLI itself runs on Node 22.13 and later (the first 22.x where `util.styleText`, which colors the plain output, is stable), started with npm or pnpm; the generated project needs pnpm 12, which brings its own pinned Node 26. A spike on a fresh machine (Node 24.12.0, npm 11.6.2, empty home folder) on 2026-10-27 set these rules.
 
 | pnpm on the machine | What happens | What the CLI does |
 | --- | --- | --- |
@@ -176,7 +176,7 @@ The CLI's main test generates a project and runs that project's whole CI sequenc
 
 ## Open questions
 
-- [ ] Does Node 22.13's `styleText` respect `NO_COLOR`, or does the CLI need Node 23 or a small check of its own?
+- [x] **`styleText` and `NO_COLOR` (tested 2026-12-06, macOS).** With the CLI's call, `styleText(format, text, { stream })`, Node 22.12.0 and 22.13.0 behaved the same: no color in a pipe, with `NO_COLOR=1` or with `NODE_DISABLE_COLORS=1`; color in a terminal and with `FORCE_COLOR=1`. Node's changelog has the respect for the stream and those variables from 22.8.0 (nodejs/node#54389); 22.13.0 only marks `styleText` stable (nodejs/node#56265). The floor stays 22.13: before it, the API all the plain output uses could change in a minor release. No check of our own is needed.
 - [ ] Windows: the generation steps, the `npm exec` fallback, and git hooks. The spike ran on macOS only.
 - [ ] pnpm from Homebrew, Corepack, the standalone installer and Volta: does each switch to pnpm 12?
 - [ ] Is the `@<folder name>` default scope right, or should the default stay obviously a placeholder until someone chooses?
