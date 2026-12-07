@@ -6,7 +6,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Outcome } from '../src/outcome';
 import type { Exec, ToolchainError } from '../src/pnpm';
 import { retryStep } from '../src/retry';
-import { leftBehind, leftOf, planFromOptions, type RunDeps, type RunPlan, run } from '../src/run';
+import {
+  failedOutcome,
+  leftBehind,
+  leftOf,
+  planFromOptions,
+  type RunDeps,
+  type RunPlan,
+  run,
+} from '../src/run';
 import type { Ui } from '../src/ui';
 import { backUp, moveIntoPlace, onInterrupt, type Probe } from '../src/workspace';
 
@@ -676,7 +684,7 @@ describe('run', () => {
         void run(plan(), ui, catching({ moveIntoPlace: move }));
         expect(await message(ui)).toEqual([
           'stop',
-          `fail: Cancelled while moving the project into place. | The new project in ${join(root, 'my-tools')} may be incomplete. | pnpm may still be running in it.`,
+          `fail: Cancelled while moving the project into place. | The new project in ${join(root, 'my-tools')} may be incomplete. | pnpm may still be running.`,
         ]);
       });
 
@@ -700,7 +708,7 @@ describe('run', () => {
       await expect(run(plan(), ui, catching({ generate }))).rejects.toThrow('stop here');
       expect(ui.calls).toEqual([
         'stop',
-        'fail: Cancelled. Nothing was written. | pnpm may still be running in it.',
+        'fail: Cancelled. Nothing was written. | pnpm may still be running.',
       ]);
     });
 
@@ -1398,9 +1406,22 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
       error: { code: 'install-failed' },
       left: { target: 'missing', running: true },
     });
-    expect(outcome.ok ? [] : outcome.error.lines).toContain('pnpm may still be running in it.');
+    expect(outcome.ok ? [] : outcome.error.lines).toContain('pnpm may still be running.');
     expect(retryStep(outcome, plan(), root)).toBeUndefined();
     expect(process.exit).toHaveBeenCalledWith(4);
+  });
+});
+
+describe('failedOutcome', () => {
+  it('says pnpm may still run "in it" only right after the leftover folder line', () => {
+    const error = new Error('Install failed');
+    const left = failedOutcome(error, { target: 'missing', temp: '/x/.t', running: true });
+    expect(left.error.lines.slice(-2)).toEqual([
+      "Couldn't delete the temporary folder /x/.t: delete it yourself.",
+      'pnpm may still be running in it.',
+    ]);
+    const gone = failedOutcome(error, { target: 'missing', running: true });
+    expect(gone.error.lines.at(-1)).toBe('pnpm may still be running.');
   });
 });
 
@@ -1412,6 +1433,7 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
     vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     let fire: () => void = () => undefined;
     const outcomes: Outcome[] = [];
+    const { interruptDeps, ...rest } = extra;
     const runDeps = deps({
       generate: generate(() => fire()),
       onInterrupt,
@@ -1421,9 +1443,10 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
           return () => undefined;
         },
         live: () => false,
+        ...interruptDeps,
       },
       onOutcome: (outcome) => outcomes.push(outcome),
-      ...extra,
+      ...rest,
     });
     void run(plan(), recordingUi(), runDeps);
     await vi.waitFor(() => expect(outcomes).toHaveLength(1), { timeout: 5000 });
@@ -1451,6 +1474,39 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
     expect(aborted).toBe(true);
     expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
     expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
+    expect(leftovers()).toEqual([]);
+    expect(process.exit).toHaveBeenCalledWith(130);
+  });
+
+  it('still waits for the copy when stopping pnpm throws, and says pnpm may still run', async () => {
+    let done = false;
+    const outcome = await ctrlC(
+      (fire) => async (input) => {
+        try {
+          await mkdir(input.to);
+          fire();
+          // A call the copy started before the signal lands after it, and recreates the folder.
+          await new Promise((wake) => setTimeout(wake, 20));
+          await mkdir(input.to, { recursive: true });
+          await writeFile(join(input.to, 'late.txt'), 'late');
+          input.signal?.throwIfAborted();
+        } finally {
+          done = true;
+        }
+      },
+      {
+        interruptDeps: {
+          live: () => true,
+          stop: async () => {
+            throw new Error('kill failed');
+          },
+        },
+      }
+    );
+    // The handler removed the folder only after the copy stopped, so nothing recreated it.
+    expect(done).toBe(true);
+    expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
+    expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing', running: true });
     expect(leftovers()).toEqual([]);
     expect(process.exit).toHaveBeenCalledWith(130);
   });

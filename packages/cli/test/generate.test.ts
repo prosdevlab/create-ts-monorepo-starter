@@ -189,9 +189,15 @@ describe('generate, stopped by its signal', () => {
 
   it('starts no later step when stopped just after the copy', async () => {
     const to = join(tempDir(), 'out');
-    // One check before the copy, one per entry (the folder itself first), then the first after it.
-    const entries = readdirSync(templateDir(), { recursive: true }).length + 1;
-    await expect(stopped(to, abortsOn(entries + 2))).rejects.toThrow('stopped');
+    // Aborts at the first check that finds every file copied: `cp` checks before each entry, so
+    // that's the first check after the copy, however often a Node version calls `filter`.
+    const total = files(templateDir()).length;
+    const afterCopy = {
+      throwIfAborted: () => {
+        if (existsSync(to) && files(to).length === total) throw new Error('stopped');
+      },
+    } as unknown as AbortSignal;
+    await expect(stopped(to, afterCopy)).rejects.toThrow('stopped');
     expect(files(to)).toEqual(files(templateDir()));
     expect(existsSync(join(to, '_gitignore'))).toBe(true);
     expect(existsSync(join(to, '.gitignore'))).toBe(false);

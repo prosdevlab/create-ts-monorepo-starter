@@ -161,6 +161,10 @@ type Phase =
 const leftoverLine = (temp: string) =>
   `Couldn't delete the temporary folder ${temp}: delete it yourself.`;
 
+/** What a failure or a Ctrl-C says about a pnpm it couldn't stop: "in it" only after the leftover line. */
+const runningLine = (folderLeft: boolean) =>
+  folderLeft ? 'pnpm may still be running in it.' : 'pnpm may still be running.';
+
 /**
  * The outcome of a failed run: the failure, with what it left. A folder the run couldn't delete, and a
  * pnpm a Ctrl-C couldn't stop, get a line too. `execute` and the interrupt handler both build it here.
@@ -168,7 +172,7 @@ const leftoverLine = (temp: string) =>
 export function failedOutcome(error: unknown, left?: Left): Outcome & { ok: false } {
   const failure = failureFrom(error);
   if (left?.temp) failure.lines = [...failure.lines, leftoverLine(left.temp)];
-  if (left?.running) failure.lines = [...failure.lines, 'pnpm may still be running in it.'];
+  if (left?.running) failure.lines = [...failure.lines, runningLine(left.temp !== undefined)];
   return { ok: false, error: failure, ...(left && { left }) };
 }
 
@@ -182,7 +186,7 @@ function cancelMessage(
   const { target } = plan;
   const leftover = [
     ...(outcome.removed ? [] : [leftoverLine(temp)]),
-    ...(outcome.stopped ? [] : ['pnpm may still be running in it.']),
+    ...(outcome.stopped ? [] : [runningLine(!outcome.removed)]),
   ];
   switch (phase.at) {
     case 'working':
@@ -314,11 +318,12 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     // `stopped` is about pnpm and its children: `left.running` says whether they may still run.
     stop: async () => {
       copy.abort();
-      const [stopped] = await Promise.all([
+      // Settled, not all: a stop that throws must still wait for the copy, and counts as not stopped.
+      const [stopped] = await Promise.allSettled([
         children() ? stopAll() : true,
         copying && settled(copying, deps.copyTimeout ?? 5000),
       ]);
-      return stopped;
+      return stopped.status === 'fulfilled' && stopped.value;
     },
     scratch: () => scratch,
     onStart: () => {
