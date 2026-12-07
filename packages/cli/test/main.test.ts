@@ -12,6 +12,12 @@ import { cliVersion, pnpmSpec } from '../src/template';
 import { helpText, type Prompts, shellQuote, type Ui } from '../src/ui';
 import { backUp, type InterruptDeps, moveIntoPlace, onInterrupt } from '../src/workspace';
 
+/**
+ * For vi.waitFor: its 1 s default is too short on a slow CI runner (a Windows one once took 1.3 s).
+ * Under the 5 s test timeout, so a real failure still shows its assertion.
+ */
+const WAIT = { timeout: 4000 };
+
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // Each `main` registers its signal handlers for the life of the process, and a test that calls it
 // in a loop passes Node's default limit of 10; afterEach removes them.
@@ -545,7 +551,7 @@ packages:
       });
       const { calls, ui } = recordingUi();
       void main(['my-tools', '-y', '--no-git'], { cwd, ui, runDeps: deps });
-      await vi.waitFor(() => expect(reported).toHaveLength(1));
+      await vi.waitFor(() => expect(reported).toHaveLength(1), WAIT);
       return { calls, outcome: reported[0] };
     };
 
@@ -918,7 +924,7 @@ packages:
         },
       });
       void main(argv, { cwd, ui: recordingUi().ui, runDeps: deps, emit: (l) => lines.push(l) });
-      await vi.waitFor(() => expect(lines).toHaveLength(1));
+      await vi.waitFor(() => expect(lines).toHaveLength(1), WAIT);
       expect(JSON.parse(lines[0] ?? '')).toEqual(JSON.parse(quiet[0] ?? ''));
       expect(JSON.parse(lines[0] ?? '')).toMatchObject({
         error: { code: 'install-failed', output: ['down'] },
@@ -1163,7 +1169,7 @@ packages:
         runDeps: deps,
         emit: (line) => order.push(line),
       });
-      await vi.waitFor(() => expect(order).toContain('exit 130'));
+      await vi.waitFor(() => expect(order).toContain('exit 130'), WAIT);
       expect(order).toHaveLength(2);
       expect(JSON.parse(order[0] ?? '')).toMatchObject({
         ok: false,
@@ -1216,7 +1222,7 @@ packages:
         runDeps: deps,
         emit: (line) => order.push(line),
       });
-      await vi.waitFor(() => expect(order).toContain('exit 130'));
+      await vi.waitFor(() => expect(order).toContain('exit 130'), WAIT);
       expect(order).toHaveLength(2);
       expect(JSON.parse(order[0] ?? '')).toMatchObject({ error: { code: 'interrupted' } });
     });
@@ -1395,7 +1401,7 @@ describe('the command-level interrupt', () => {
     };
     const { calls, ui } = recordingUi();
     const settled = pending(main(['--check'], { cwd, ui, exec, interruptDeps: deps }));
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     await new Promise((done) => setTimeout(done, 20));
     expect(log).toEqual(['stop', `remove ${dir}`, 'exit 130']);
     expect(existsSync(dir)).toBe(false);
@@ -1418,7 +1424,7 @@ describe('the command-level interrupt', () => {
       interruptDeps: deps,
       emit: (line) => log.push(line),
     });
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     await new Promise((done) => setTimeout(done, 20));
     const lines = log.filter((entry) => entry.startsWith('{'));
     expect(lines).toHaveLength(1);
@@ -1449,7 +1455,7 @@ describe('the command-level interrupt', () => {
       interruptDeps: deps,
       emit: (line) => log.push(line),
     });
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     const lines = log.filter((entry) => entry.startsWith('{'));
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? '')).toMatchObject({ error: { code: 'interrupted' } });
@@ -1471,7 +1477,7 @@ describe('the command-level interrupt', () => {
     const settled = pending(
       main(['my-tools', '-y'], { cwd, ui, exec, interruptDeps: deps, runDeps: { generate } })
     );
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     await new Promise((done) => setTimeout(done, 20));
     expect(log).toEqual(['stop', 'exit 130']);
     expect(generate).not.toHaveBeenCalled();
@@ -1497,7 +1503,7 @@ describe('the command-level interrupt', () => {
     const settled = pending(
       main(['my-tools', '-y'], { cwd, ui: firing, exec, interruptDeps: deps })
     );
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     await new Promise((done) => setTimeout(done, 20));
     expect(calls).toEqual(['intro', 'stop', 'fail: Cancelled. Nothing was written.']);
     expect(settled()).toBe(false);
@@ -1522,7 +1528,7 @@ describe('the command-level interrupt', () => {
       },
     };
     void main(['--check'], { cwd, ui: firing, exec, interruptDeps: deps });
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     await new Promise((done) => setTimeout(done, 20));
     expect(late).toEqual([]);
   });
@@ -1548,7 +1554,7 @@ describe('the command-level interrupt', () => {
         runDeps: { exec, generate },
       })
     );
-    await vi.waitFor(() => expect(log).toContain('exit 130'));
+    await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
     await new Promise((done) => setTimeout(done, 20));
     expect(generate).not.toHaveBeenCalled();
     expect(calls).toEqual(['intro', 'stop', 'fail: Cancelled. Nothing was written.']);
