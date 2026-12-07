@@ -131,6 +131,24 @@ describe('dryRun', () => {
     expect(planned.warnings).toEqual(warnings);
   });
 
+  it("runs git from the nearest folder that exists, as the real run's parent will", async () => {
+    const cwds: string[] = [];
+    const base = fakeExec();
+    const exec: Exec = async (cmd, args, opts) => {
+      if (cmd === 'git') cwds.push(opts.cwd);
+      if (!existsSync(opts.cwd)) return { code: 127, stdout: '', stderr: 'spawn ENOENT' };
+      return base(cmd, args, opts);
+    };
+    const planned = await dryRun(
+      plan({ target: join(root, 'apps', 'new', 'my-tools') }),
+      deps(exec)
+    );
+    expect(planned.git).toBe('commit');
+    expect(planned.warnings).toEqual([]);
+    expect(new Set(cwds)).toEqual(new Set([root]));
+    expect(existsSync(join(root, 'apps'))).toBe(false);
+  });
+
   it("orders the warnings as the real run shows them: git's, then the install's", async () => {
     const exec = fakeExec({ 'pnpm --version': { code: 127 }, 'git --version': { code: 127 } });
     const planned = await dryRun(plan(), deps(exec));

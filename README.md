@@ -49,8 +49,8 @@ Scripts and agents that read the result should add `--json`: see [For agents](#f
 
 ### Trying it first
 
-`--dry-run` shows what the same command would do, and changes nothing: it writes no files, moves no folder, and runs
-neither git nor the install.
+`--dry-run` shows what the same command would do, and changes nothing next to the folder: it creates and moves no
+folder, and runs neither `git init` nor the install.
 
 ```bash
 npm create ts-monorepo-starter@latest my-tools -- -y --dry-run
@@ -61,8 +61,18 @@ It runs every check that only reads, and fails the way the real run would: a fol
 run would get past every one of those checks. It prints the package name and scope, the examples, whether the folder
 would be moved aside, what git and the install would do, and how many files the template would give the project.
 
-The one check it skips is whether your pnpm can switch to the template's pnpm: that check can download pnpm. Run
-`--check` for it. So a dry run that passes can still be followed by a real run that stops with exit code 3.
+To count those files it copies the template into a folder in the system temp folder, then deletes it. Its git
+commands only read: `git rev-parse`, `git --version` and `git config`.
+
+What a dry run can't predict, so a real run can still go differently:
+
+- **Whether your pnpm can switch to the template's pnpm.** That check can download pnpm; run `--check` for it. A real
+  run that fails it stops with exit code 3.
+- **A git identity set for some folders only** (`includeIf "gitdir:..."` in your git config). The real run reads it
+  inside the new repository; a dry run, which creates none, can't.
+- **A `git init` that fails,** such as with git older than 2.28. The real run still creates the project, with a
+  warning.
+
 `--dry-run` and `--check` can't be combined.
 
 ### Options

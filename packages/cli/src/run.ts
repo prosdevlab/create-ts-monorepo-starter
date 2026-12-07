@@ -291,7 +291,7 @@ const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /** Resolves when `work` settles, either way, or after `ms`, whichever comes first. */
-function settled(work: Promise<unknown>, ms: number): Promise<void> {
+export function settled(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<void>((done) => {
     timer = setTimeout(done, ms);

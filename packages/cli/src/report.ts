@@ -4,7 +4,6 @@ import type { GitPlan } from './dryrun.js';
 import { CliError, codeOf, type Failure, type Outcome, type Step } from './outcome.js';
 import { cliVersion, pnpmSpec } from './template.js';
 import { CANCELLED, CancelledError, cmdUnsafe, quoteArg, type Ui } from './ui.js';
-import { backupPath } from './workspace.js';
 
 /** The failures whose text gains a retry line; the pnpm ones already say "run this command again". */
 const RETRY_LINE: ReadonlySet<string> = new Set(['install-failed', 'interrupted']);
@@ -77,8 +76,9 @@ function renderPlanned(
   }
   ui.step(`Would create ${plan.target}`, `${plan.scope}: ${kept.join(', ')}${gone}`);
   if (planned.target === 'not-empty') {
+    // The real run stamps its own time, so only the pattern is certain.
     ui.step(
-      `Would move the existing folder aside to ${basename(backupPath(plan.target, plan.now))}`
+      `Would move the existing folder aside to ${basename(plan.target)}.backup-<date>-<time>`
     );
   }
   const git = GIT_TEXT[planned.git];

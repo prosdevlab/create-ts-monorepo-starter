@@ -246,7 +246,7 @@ describe('renderText', () => {
       expect(calls).toEqual([
         "warn: pnpm isn't installed | l",
         `step: Would create ${target}`,
-        'step: Would move the existing folder aside to my-tools.backup-20261207-090500',
+        'step: Would move the existing folder aside to my-tools.backup-<date>-<time>',
         'step: Would update the lockfile through npm exec',
         'step: Would write 3 files',
         'step: Dry run: nothing was created',

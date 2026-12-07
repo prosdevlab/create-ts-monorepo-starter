@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
@@ -31,11 +32,23 @@ export interface DryRunDeps {
   scratchRoot?: string;
   /** Gets the scratch folder as soon as it exists, so an interrupt handler can remove it. */
   onDir?: (dir: string) => void;
+  /** Runs the template copy with a signal an interrupt handler aborts, then waits for. */
+  copy?: (work: (signal: AbortSignal) => Promise<void>) => Promise<void>;
+}
+
+/**
+ * The target's nearest folder that exists. The real run creates the missing ones before its git
+ * checks; a command started in a folder that doesn't exist fails as 127, which reads as no git.
+ */
+function nearestExisting(path: string): string {
+  let dir = path;
+  while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
+  return dir;
 }
 
 async function gitPlan(plan: RunPlan, exec: Exec): Promise<GitPlan> {
   if (!plan.git) return 'off';
-  const parent = dirname(plan.target);
+  const parent = nearestExisting(dirname(plan.target));
   if (await insideGitRepo(parent, exec)) return 'inside-repo';
   // 127 is "command not found", as `run`'s `git init` reads it.
   if ((await exec('git', ['--version'], { cwd: parent })).code === 127) return 'no-git';
@@ -70,15 +83,19 @@ export async function dryRun(plan: RunPlan, deps: DryRunDeps = {}): Promise<Plan
   let files: string[];
   try {
     const to = join(scratch, basename(plan.target));
-    await (deps.generate ?? generate)({
-      from,
-      to,
-      folderName: plan.folderName,
-      scope: plan.scope,
-      holder: plan.holder,
-      year: plan.now.getFullYear(),
-      keep: plan.keep,
-    });
+    const copy = deps.copy ?? ((work) => work(new AbortController().signal));
+    await copy((signal) =>
+      (deps.generate ?? generate)({
+        from,
+        to,
+        folderName: plan.folderName,
+        scope: plan.scope,
+        holder: plan.holder,
+        year: plan.now.getFullYear(),
+        keep: plan.keep,
+        signal,
+      })
+    );
     files = (await listFiles(to)).sort();
   } finally {
     await rm(scratch, { recursive: true, force: true });

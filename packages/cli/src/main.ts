@@ -7,10 +7,27 @@ import { gitIdentity } from './git.js';
 import { jsonLine, versionJson } from './json.js';
 import { defaultScope, NameError, normalizeScope, packageNameFromFolder } from './names.js';
 import { exitCode, FAILURE, type Left, type Outcome, type Problem, TOOLCHAIN } from './outcome.js';
-import { checkSwitch, defaultExec, detectPnpm, type Exec, ToolchainError, tooOld } from './pnpm.js';
+import {
+  checkSwitch,
+  defaultExec,
+  detectPnpm,
+  type Exec,
+  hasLiveChildren,
+  stopChildren,
+  ToolchainError,
+  tooOld,
+} from './pnpm.js';
 import { failureFrom, renderText, usageFailure } from './report.js';
 import { retryStep } from './retry.js';
-import { failedOutcome, leftOf, planFromOptions, type RunDeps, type RunPlan, run } from './run.js';
+import {
+  failedOutcome,
+  leftOf,
+  planFromOptions,
+  type RunDeps,
+  type RunPlan,
+  run,
+  settled,
+} from './run.js';
 import { pnpmSpec } from './template.js';
 import {
   type Ask,
@@ -107,7 +124,7 @@ export interface MainIo {
   /** Passed to `run`. */
   runDeps?: RunDeps;
   /** Passed to `dryRun`; its `exec` and `onDir` are the command's own. */
-  dryRunDeps?: Omit<DryRunDeps, 'exec' | 'onDir'>;
+  dryRunDeps?: Omit<DryRunDeps, 'exec' | 'onDir' | 'copy'>;
   /** Passed to the command-level interrupt handler (stop, remove, on, exit, ...). */
   interruptDeps?: InterruptDeps;
   /** Writes the `--json` line (the object and its newline) to stdout; by default, synchronously. */
@@ -229,8 +246,13 @@ const never = new Promise<never>(() => undefined);
 interface Guard {
   /** Runs a command; once a signal arrives it never settles, so the command can't carry on. */
   exec: Exec;
-  /** Records `checkSwitch`'s folder, for the handler to remove. */
+  /** Records `checkSwitch`'s folder, and the dry run's, for the handler to remove. */
   onDir: (dir: string) => void;
+  /**
+   * Runs a template copy that a signal aborts and waits for (up to 5 s) before the folders are
+   * removed, as `run` does with its own: a write still in flight could recreate one.
+   */
+  copy: (work: (signal: AbortSignal) => Promise<void>) => Promise<void>;
   interrupted: () => boolean;
   /** Runs `run()`: its own handler owns a signal until it settles. */
   during: <T>(work: () => Promise<T>) => Promise<T>;
@@ -255,9 +277,23 @@ function guard(ui: Ui, io: MainIo, report: (outcome: Outcome) => void): Guard {
   const deps = io.interruptDeps ?? {};
   const on = deps.on ?? onSignals;
   const exit = deps.exit ?? ((status: number) => process.exit(status));
+  const children = deps.live ?? hasLiveChildren;
+  const stopAll = deps.stop ?? (() => stopChildren({ timeout: 5000 }));
+  let copying: { abort: AbortController; done: Promise<void> } | undefined;
   onInterrupt(undefined, {
     ...deps,
     on,
+    live: () => copying !== undefined || children(),
+    // Settled, not all: a stop that throws must still wait for the copy, and counts as not stopped.
+    stop: async () => {
+      const copy = copying;
+      copy?.abort.abort();
+      const [stopped] = await Promise.allSettled([
+        children() ? stopAll() : true,
+        copy && settled(copy.done, 5000),
+      ]);
+      return stopped.status === 'fulfilled' && stopped.value;
+    },
     active: () => !running && code === undefined,
     scratch: () => dirs,
     onStart: () => {
@@ -297,6 +333,21 @@ function guard(ui: Ui, io: MainIo, report: (outcome: Outcome) => void): Guard {
     },
     onDir: (dir) => {
       dirs.push(dir);
+    },
+    copy: async (work) => {
+      if (interrupted) return never;
+      const abort = new AbortController();
+      const done = work(abort.signal);
+      copying = { abort, done };
+      try {
+        await done;
+      } catch (error) {
+        // The stopped copy's error isn't a failure: the handler owns the exit.
+        if (interrupted) return never;
+        throw error;
+      } finally {
+        copying = undefined;
+      }
     },
     interrupted: () => interrupted,
     during: async (work) => {
@@ -385,7 +436,12 @@ async function command(options: Options, io: MainIo & { ui: Ui }, g: Guard): Pro
     }
     plan ??= await askPlan(createAsk(io.prompts), cwd, options, now, holder);
     if (options.dryRun) {
-      const planned = await dryRun(plan, { ...io.dryRunDeps, exec: g.exec, onDir: g.onDir });
+      const planned = await dryRun(plan, {
+        ...io.dryRunDeps,
+        exec: g.exec,
+        onDir: g.onDir,
+        copy: g.copy,
+      });
       return { ok: true, kind: 'planned', plan, planned, warnings: planned.warnings };
     }
     const resolved = plan;
