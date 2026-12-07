@@ -18,6 +18,12 @@ import {
 import type { Ui } from '../src/ui';
 import { backUp, moveIntoPlace, onInterrupt, type Probe } from '../src/workspace';
 
+/**
+ * For vi.waitFor: its 1 s default is too short on a slow CI runner (a Windows one once took 1.3 s).
+ * Under the 5 s test timeout, so a real failure still shows its assertion.
+ */
+const WAIT = { timeout: 4000 };
+
 const LOCKFILE = `lockfileVersion: '9.0'
 
 packages:
@@ -621,8 +627,9 @@ describe('run', () => {
       };
       /** `run` never settles here, so wait for the message instead. */
       const message = async (ui: ReturnType<typeof recordingUi>) => {
-        await vi.waitFor(() =>
-          expect(ui.calls.some((call) => call.startsWith('fail:'))).toBe(true)
+        await vi.waitFor(
+          () => expect(ui.calls.some((call) => call.startsWith('fail:'))).toBe(true),
+          WAIT
         );
         return ui.calls.slice(ui.calls.lastIndexOf('stop'));
       };
@@ -1048,7 +1055,7 @@ describe('what the run left behind', () => {
         return never();
       };
     const left = async (ui: ReturnType<typeof recordingUi>) => {
-      await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+      await vi.waitFor(() => expect(outcomes).toHaveLength(1), WAIT);
       expect(ui.calls.some((call) => call.startsWith('fail:'))).toBe(true);
       const [outcome] = outcomes;
       expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
@@ -1136,7 +1143,7 @@ describe('what the run left behind', () => {
         recordingUi(),
         catching({ cwd: target(), backUp: backUpWith(hang()), report })
       );
-      await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+      await vi.waitFor(() => expect(outcomes).toHaveLength(1), WAIT);
       expect(process.exit).toHaveBeenCalledWith(130);
       expect(existsSync(backupDir())).toBe(false);
       expect(readdirSync(target()).sort()).toEqual(['a.txt', 'b.txt']);
@@ -1221,7 +1228,7 @@ describe('what the run left behind', () => {
               ? { backUp: backUpWith(hang()) }
               : { moveIntoPlace: moveWith(hang()) };
           void run(plan({ replace: true }), ui, catching({ ...overrides, probe }));
-          await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(130));
+          await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(130), WAIT);
           expect(probe).toHaveBeenCalled();
           expect(ui.calls.at(-1)).toMatch(/^fail: Cancelled\. Your files are in /);
           expect(outcomes[0]).toMatchObject({ left: { target: 'unknown' } });
@@ -1235,7 +1242,7 @@ describe('what the run left behind', () => {
           throw new Error('consumer broke');
         });
         void run(plan({ replace: true }), ui, catching({ backUp: backUpWith(hang()), onOutcome }));
-        await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(130));
+        await vi.waitFor(() => expect(process.exit).toHaveBeenCalledWith(130), WAIT);
         expect(onOutcome).toHaveBeenCalled();
         expect(ui.calls.at(-1)).toMatch(/^fail: Cancelled\. Your files are in /);
       });
@@ -1279,7 +1286,7 @@ describe('on Ctrl-C while pnpm switches, with the real handler', () => {
       onOutcome: (outcome) => outcomes.push(outcome),
     });
     void run(plan(), recordingUi(), runDeps);
-    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1), WAIT);
     const [outcome] = outcomes as [Outcome];
     return { dir, removed, outcome };
   };
@@ -1341,7 +1348,7 @@ describe('on Ctrl-C while a failed run cleans up, with the real handler', () => 
       onOutcome: (outcome) => outcomes.push(outcome),
     });
     void run(runPlan, recordingUi(), runDeps);
-    await vi.waitFor(() => expect(outcomes).toHaveLength(1));
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1), WAIT);
     const [outcome] = outcomes as [Outcome];
     return outcome;
   };
@@ -1449,7 +1456,7 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
       ...rest,
     });
     void run(plan(), recordingUi(), runDeps);
-    await vi.waitFor(() => expect(outcomes).toHaveLength(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(outcomes).toHaveLength(1), WAIT);
     return outcomes[0] as Outcome;
   };
 
@@ -1470,7 +1477,7 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
         done = true;
       }
     });
-    await vi.waitFor(() => expect(done).toBe(true));
+    await vi.waitFor(() => expect(done).toBe(true), WAIT);
     expect(aborted).toBe(true);
     expect(outcome).toMatchObject({ ok: false, error: { code: 'interrupted' } });
     expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
