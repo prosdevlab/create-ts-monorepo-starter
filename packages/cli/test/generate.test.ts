@@ -141,3 +141,65 @@ describe('generate', () => {
     expect(textFiles(templateDir())).toEqual(before);
   });
 });
+
+describe('generate, stopped by its signal', () => {
+  /** A signal that aborts on its Nth check: each check is `generate` about to start a file call. */
+  const abortsOn = (nth: number) => {
+    let checks = 0;
+    return {
+      throwIfAborted: () => {
+        checks += 1;
+        if (checks >= nth) throw new Error('stopped');
+      },
+    } as unknown as AbortSignal;
+  };
+  const stopped = (to: string, signal: AbortSignal) =>
+    generate({
+      from: templateDir(),
+      to,
+      folderName: 'my-tools',
+      scope: '@acme',
+      holder: 'Ada Lovelace',
+      year: 2026,
+      keep: ['cli'],
+      signal,
+    });
+
+  it('creates nothing when aborted before it starts', async () => {
+    const to = join(tempDir(), 'out');
+    const controller = new AbortController();
+    controller.abort();
+    await expect(stopped(to, controller.signal)).rejects.toBe(controller.signal.reason);
+    expect(existsSync(to)).toBe(false);
+  });
+
+  it("doesn't create the folder when stopped at the copy's first entry", async () => {
+    const to = join(tempDir(), 'out');
+    await expect(stopped(to, abortsOn(2))).rejects.toThrow('stopped');
+    expect(existsSync(to)).toBe(false);
+  });
+
+  it('stops the copy partway, and starts none of the later steps', async () => {
+    const to = join(tempDir(), 'out');
+    await expect(stopped(to, abortsOn(10))).rejects.toThrow('stopped');
+    expect(files(to).length).toBeLessThan(files(templateDir()).length);
+    // The dotfile renames come after the copy.
+    expect(existsSync(join(to, '.gitignore'))).toBe(false);
+  });
+
+  it('starts no later step when stopped just after the copy', async () => {
+    const to = join(tempDir(), 'out');
+    // Aborts at the first check that finds every file copied: `cp` checks before each entry, so
+    // that's the first check after the copy, however often a Node version calls `filter`.
+    const total = files(templateDir()).length;
+    const afterCopy = {
+      throwIfAborted: () => {
+        if (existsSync(to) && files(to).length === total) throw new Error('stopped');
+      },
+    } as unknown as AbortSignal;
+    await expect(stopped(to, afterCopy)).rejects.toThrow('stopped');
+    expect(files(to)).toEqual(files(templateDir()));
+    expect(existsSync(join(to, '_gitignore'))).toBe(true);
+    expect(existsSync(join(to, '.gitignore'))).toBe(false);
+  });
+});

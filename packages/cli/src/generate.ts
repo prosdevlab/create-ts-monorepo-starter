@@ -24,6 +24,11 @@ interface GenerateInput {
   holder: string;
   year: number;
   keep: Example[];
+  /**
+   * Once aborted, `generate` starts no new filesystem call and rejects. An interrupt handler aborts
+   * it and waits, so no call in flight can recreate the folder after the handler removed it.
+   */
+  signal?: AbortSignal;
 }
 
 /** Repo-relative paths (with `/`) of every file under `dir`. */
@@ -73,11 +78,22 @@ function identityEdits(input: GenerateInput): Edit[] {
 
 /** Writes the chosen examples of the template at `from` into `to`; touches nothing else. */
 export async function generate(input: GenerateInput): Promise<void> {
-  const { from, to, scope, keep } = input;
-  await cp(from, to, { recursive: true });
+  const { from, to, scope, keep, signal } = input;
+  const go = () => signal?.throwIfAborted();
+  go();
+  // `cp` asks `filter` before each entry: a throw there stops the copy and rejects it.
+  await cp(from, to, {
+    recursive: true,
+    filter: () => {
+      go();
+      return true;
+    },
+  });
 
+  go();
   const all = await listFiles(to);
   for (const file of all) {
+    go();
     const name = file.slice(file.lastIndexOf('/') + 1);
     const renamed = DOTFILE_RENAMES[name];
     if (renamed) await rename(join(to, file), join(to, file.slice(0, -name.length) + renamed));
@@ -85,7 +101,11 @@ export async function generate(input: GenerateInput): Promise<void> {
 
   const removed = EXAMPLES.filter((example) => !keep.includes(example));
   const doomed = [...removed.flatMap((example) => EXAMPLE_DIRS[example]), ...TEMPLATE_ONLY_FILES];
-  for (const path of doomed) await rm(join(to, path), { recursive: true, force: true });
+  for (const path of doomed) {
+    go();
+    await rm(join(to, path), { recursive: true, force: true });
+  }
+  go();
   // The template-only files may have been all of scripts/.
   const scripts = join(to, 'scripts');
   const left = await readdir(scripts).catch(() => null);
@@ -93,6 +113,7 @@ export async function generate(input: GenerateInput): Promise<void> {
 
   const remove = new Set<string>(removed);
   const identity = identityEdits(input);
+  go();
   const present = await listFiles(to);
   for (const edit of identity) {
     if (!present.includes(edit.file)) {
@@ -102,6 +123,7 @@ export async function generate(input: GenerateInput): Promise<void> {
     }
   }
   for (const file of present) {
+    go();
     if (file === LOCKFILE || !(await isText(join(to, file)))) continue;
     const original = await readFile(join(to, file), 'utf8');
     let text = commentStyle(file) ? applyMarkers(original, file, remove) : original;
@@ -114,6 +136,7 @@ export async function generate(input: GenerateInput): Promise<void> {
       }
       text = text.replace(edit.from, () => edit.to);
     }
+    go();
     if (text !== original) await writeFile(join(to, file), text);
   }
 }

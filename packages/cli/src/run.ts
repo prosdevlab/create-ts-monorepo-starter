@@ -11,6 +11,7 @@ import {
   coded,
   type Details,
   type ErrorCode,
+  exitCode,
   type Fix,
   type Left,
   type Outcome,
@@ -21,12 +22,14 @@ import {
   defaultExec,
   detectPnpm,
   type Exec,
+  hasLiveChildren,
   installCommand,
+  stopChildren,
   tooOld,
   type UsablePnpm,
 } from './pnpm.js';
 import { redact } from './redact.js';
-import { renderText } from './report.js';
+import { failureFrom, renderText } from './report.js';
 import { cliVersion, pnpmSpec, templateDir, templateLabel } from './template.js';
 import { CANCELLED, type Ui } from './ui.js';
 import {
@@ -86,6 +89,8 @@ export interface RunDeps {
   interruptDeps?: InterruptDeps;
   /** The folder the user's shell stands in; a backup never renames it. */
   cwd?: string;
+  /** How long a Ctrl-C waits for the template copy to stop, in milliseconds: 5000. */
+  copyTimeout?: number;
   /** Milliseconds, for timing the install: `performance.now`. */
   clock?: () => number;
   /** A synchronous read of one path; `leftBehind` reads the disk through it. */
@@ -153,8 +158,23 @@ type Phase =
   | { at: 'moving'; backup?: string };
 
 /** What a failure or a Ctrl-C says about a temporary folder it couldn't delete. */
-export const leftoverLine = (temp: string) =>
+const leftoverLine = (temp: string) =>
   `Couldn't delete the temporary folder ${temp}: delete it yourself.`;
+
+/** What a failure or a Ctrl-C says about a pnpm it couldn't stop: "in it" only after the leftover line. */
+const runningLine = (folderLeft: boolean) =>
+  folderLeft ? 'pnpm may still be running in it.' : 'pnpm may still be running.';
+
+/**
+ * The outcome of a failed run: the failure, with what it left. A folder the run couldn't delete, and a
+ * pnpm a Ctrl-C couldn't stop, get a line too. `execute` and the interrupt handler both build it here.
+ */
+export function failedOutcome(error: unknown, left?: Left): Outcome & { ok: false } {
+  const failure = failureFrom(error);
+  if (left?.temp) failure.lines = [...failure.lines, leftoverLine(left.temp)];
+  if (left?.running) failure.lines = [...failure.lines, runningLine(left.temp !== undefined)];
+  return { ok: false, error: failure, ...(left && { left }) };
+}
 
 /** The line a Ctrl-C prints: "nothing was written" holds only until the backup starts. */
 function cancelMessage(
@@ -166,7 +186,7 @@ function cancelMessage(
   const { target } = plan;
   const leftover = [
     ...(outcome.removed ? [] : [leftoverLine(temp)]),
-    ...(outcome.stopped ? [] : ['pnpm may still be running in it.']),
+    ...(outcome.stopped ? [] : [runningLine(!outcome.removed)]),
   ];
   switch (phase.at) {
     case 'working':
@@ -245,6 +265,17 @@ export function leftOf(error: unknown): Left | undefined {
 const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
+/** Resolves when `work` settles, either way, or after `ms`, whichever comes first. */
+function settled(work: Promise<unknown>, ms: number): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<void>((done) => {
+    timer = setTimeout(done, ms);
+  });
+  return Promise.race([work.then(noop, noop), late]).finally(() => clearTimeout(timer));
+}
+
+const noop = () => undefined;
+
 /** Generates, installs and commits in a temporary folder, then moves it to `plan.target`. */
 export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<RunResult> {
   const baseExec = deps.exec ?? defaultExec;
@@ -273,13 +304,33 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
   };
   // `checkSwitch`'s folder: an interrupt while pnpm switches leaves it for the handler to remove.
   const scratch: string[] = [];
+  // Set when the run has failed and is cleaning up: a Ctrl-C then reports this failure, not `interrupted`.
+  let failing: { error: unknown } | undefined;
+  // The template copy while it runs. A Ctrl-C stops it and waits, so no file call it already started
+  // can recreate the temporary folder after the handler removed it.
+  const copy = new AbortController();
+  let copying: Promise<void> | undefined;
+  const children = deps.interruptDeps?.live ?? hasLiveChildren;
+  const stopAll = deps.interruptDeps?.stop ?? (() => stopChildren({ timeout: 5000 }));
   const unregister = (deps.onInterrupt ?? onInterrupt)(temp, {
     ...deps.interruptDeps,
+    live: () => copying !== undefined || children(),
+    // `stopped` is about pnpm and its children: `left.running` says whether they may still run.
+    stop: async () => {
+      copy.abort();
+      // Settled, not all: a stop that throws must still wait for the copy, and counts as not stopped.
+      const [stopped] = await Promise.allSettled([
+        children() ? stopAll() : true,
+        copying && settled(copying, deps.copyTimeout ?? 5000),
+      ]);
+      return stopped.status === 'fulfilled' && stopped.value;
+    },
     scratch: () => scratch,
     onStart: () => {
       interrupted = true;
     },
     exit: (code, outcome) => {
+      let status = code;
       try {
         ui.stop();
         const facts = {
@@ -291,22 +342,31 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
           left = { ...leftBehind(phase, before, probe, plan.target), ...facts };
           // Once the backup path is picked, a rename to it may still be in flight: a folder that
           // reads as untouched may not stay that way, so it can't be called unchanged (or retried).
-          if (phase.at === 'backing-up' && phase.backup && left.target === 'unchanged') {
+          // A failed backup has settled every rename before it threw, so the disk read stands.
+          if (
+            !failing &&
+            phase.at === 'backing-up' &&
+            phase.backup &&
+            left.target === 'unchanged'
+          ) {
             left = { ...left, target: 'unknown' };
           }
         } catch {
           left = { target: 'unknown', ...facts };
         }
-        const [title, lines] = cancelMessage(phase, plan, temp, outcome);
-        const interrupted: Outcome = {
-          ok: false,
-          error: { code: 'interrupted', title, lines, fixes: [] },
-          left,
-        };
-        let reported: Outcome = interrupted;
+        let ending: Outcome;
+        if (failing) {
+          ending = failedOutcome(failing.error, left);
+          // A failure keeps its own exit code: the Ctrl-C only cut its cleanup short.
+          status = exitCode(ending);
+        } else {
+          const [title, lines] = cancelMessage(phase, plan, temp, outcome);
+          ending = { ok: false, error: { code: 'interrupted', title, lines, fixes: [] }, left };
+        }
+        let reported: Outcome = ending;
         try {
-          if (deps.report) reported = deps.report(interrupted);
-          else renderText(interrupted, ui);
+          if (deps.report) reported = deps.report(ending);
+          else renderText(ending, ui);
         } catch {}
         try {
           deps.onOutcome?.(reported);
@@ -318,7 +378,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
           }
         } catch {}
       } finally {
-        process.exit(code);
+        process.exit(status);
       }
     },
   });
@@ -333,7 +393,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       await checkSwitch(spec, pnpm.version, exec, undefined, undefined, (dir) => scratch.push(dir));
     }
 
-    await (deps.generate ?? generate)({
+    copying = (deps.generate ?? generate)({
       from,
       to: temp,
       folderName: plan.folderName,
@@ -341,7 +401,15 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       holder: plan.holder,
       year: plan.now.getFullYear(),
       keep: plan.keep,
+      signal: copy.signal,
     });
+    try {
+      await copying;
+    } finally {
+      copying = undefined;
+    }
+    // A signal during the copy's last file call lets it finish: the handler owns the exit from here.
+    if (interrupted) await never;
     const kept = EXAMPLES.filter((example) => plan.keep.includes(example));
     const removed = EXAMPLES.filter((example) => !plan.keep.includes(example));
     const packages = kept.flatMap((example) => PACKAGES[example].map((p) => `${plan.scope}/${p}`));
@@ -465,6 +533,10 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       ...(backup && { backup }),
     };
   } catch (error) {
+    // After a signal the handler owns the exit, and an error here (the stopped copy's) isn't a
+    // failure. Waiting forever keeps the handler registered: `finally` would unregister it.
+    if (interrupted) await never;
+    failing = { error };
     let left: Left;
     try {
       left = leftBehind(phase, before, probe, plan.target);
@@ -476,6 +548,8 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     } catch {
       // The run's own error is the one to show; `left.temp` says what stayed behind.
     }
+    // A signal during the removal reports this failure from the handler, which owns the exit.
+    if (interrupted) await never;
     try {
       if (probe(temp) !== 'missing') left = { ...left, temp };
     } catch {

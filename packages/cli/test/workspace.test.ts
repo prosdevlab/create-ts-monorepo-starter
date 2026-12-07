@@ -450,6 +450,24 @@ describe('onInterrupt', () => {
     }
   });
 
+  it('reports the temp folder removed when the removal throws but the folder is gone', () => {
+    const temp = join(root, '.t');
+    put(temp, 'f', 'x');
+    const { exits, off } = listen(temp, {
+      // A failed run's own removal deleted the folder under this one, which threw on a missing entry.
+      remove: (path: string) => {
+        rmSync(path, { recursive: true, force: true });
+        throw Object.assign(new Error('ENOTEMPTY'), { code: 'ENOTEMPTY' });
+      },
+    });
+    try {
+      process.emit('SIGINT');
+      expect(exits).toEqual([[130, { removed: true, stopped: true }]]);
+    } finally {
+      off();
+    }
+  });
+
   it('does nothing at all while active returns false', () => {
     const temp = join(root, '.t');
     put(temp, 'f', 'x');

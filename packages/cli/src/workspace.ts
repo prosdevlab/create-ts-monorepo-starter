@@ -243,10 +243,11 @@ export function onInterrupt(temp: string | undefined, deps: InterruptDeps = {}):
       if (temp !== undefined) {
         try {
           remove(temp);
-          removed = !existsSync(temp);
         } catch {
-          removed = false;
+          // The disk decides: a failed run's own removal can still be running and make this one throw
+          // on an entry it already deleted.
         }
+        removed = !existsSync(temp);
       }
       let scratch: string[] = [];
       try {

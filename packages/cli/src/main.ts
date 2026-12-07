@@ -9,7 +9,7 @@ import { exitCode, FAILURE, type Left, type Outcome, type Problem, TOOLCHAIN } f
 import { checkSwitch, defaultExec, detectPnpm, type Exec, ToolchainError, tooOld } from './pnpm.js';
 import { failureFrom, renderText, usageFailure } from './report.js';
 import { retryStep } from './retry.js';
-import { leftOf, leftoverLine, planFromOptions, type RunDeps, type RunPlan, run } from './run.js';
+import { failedOutcome, leftOf, planFromOptions, type RunDeps, type RunPlan, run } from './run.js';
 import { pnpmSpec } from './template.js';
 import {
   type Ask,
@@ -395,11 +395,7 @@ async function command(options: Options, io: MainIo & { ui: Ui }, g: Guard): Pro
     const left: Left = { target: 'complete', ...(result.backup && { backup: result.backup }) };
     return { ok: true, kind: 'created', plan, result, warnings: result.warnings, left };
   } catch (error) {
-    const left = leftOf(error);
-    const failure = failureFrom(error);
-    // The interrupt path says this too; a failure would otherwise leave the folder unmentioned.
-    if (left?.temp) failure.lines = [...failure.lines, leftoverLine(left.temp)];
-    return withRetry({ ok: false, error: failure, ...(left && { left }) }, plan, cwd, options.json);
+    return withRetry(failedOutcome(error, leftOf(error)), plan, cwd, options.json);
   }
 }
 

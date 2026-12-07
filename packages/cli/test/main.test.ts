@@ -10,7 +10,7 @@ import type { Exec } from '../src/pnpm';
 import type { RunDeps } from '../src/run';
 import { cliVersion, pnpmSpec } from '../src/template';
 import { helpText, type Prompts, shellQuote, type Ui } from '../src/ui';
-import { backUp, type InterruptDeps, moveIntoPlace } from '../src/workspace';
+import { backUp, type InterruptDeps, moveIntoPlace, onInterrupt } from '../src/workspace';
 
 const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
 // Each `main` registers its signal handlers for the life of the process, and a test that calls it
@@ -884,6 +884,47 @@ packages:
       expect(code).toBe(0);
       expect(lines).toHaveLength(1);
       expect(JSON.parse(lines[0] ?? '')).toMatchObject({ ok: true, kind: 'created' });
+    });
+
+    it('install-failed, interrupted while it cleans up: the same object, and exit 4', async () => {
+      const failing = { exec: exec({ 'pnpm install': { code: 1, stderr: 'down' } }) };
+      const argv = ['my-tools', '-y', '--no-git', '--json'];
+      const quiet: string[] = [];
+      vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+      await main(argv, {
+        cwd,
+        ui: recordingUi().ui,
+        runDeps: runDeps(failing),
+        emit: (l) => quiet.push(l),
+      });
+      reset();
+      vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+      let fire: () => void = () => undefined;
+      const lines: string[] = [];
+      const deps = runDeps({
+        ...failing,
+        // The signal arrives while the cleanup deletes the folder; a real exit never returns.
+        rm: (() => {
+          fire();
+          return new Promise<never>(() => undefined);
+        }) as unknown as RunDeps['rm'],
+        onInterrupt,
+        interruptDeps: {
+          on: (handler) => {
+            fire = handler;
+            return () => undefined;
+          },
+          live: () => false,
+        },
+      });
+      void main(argv, { cwd, ui: recordingUi().ui, runDeps: deps, emit: (l) => lines.push(l) });
+      await vi.waitFor(() => expect(lines).toHaveLength(1));
+      expect(JSON.parse(lines[0] ?? '')).toEqual(JSON.parse(quiet[0] ?? ''));
+      expect(JSON.parse(lines[0] ?? '')).toMatchObject({
+        error: { code: 'install-failed', output: ['down'] },
+      });
+      expect(process.exit).toHaveBeenCalledWith(4);
+      expect(existsSync(target)).toBe(false);
     });
 
     it('install-failed over a full folder: the retry keeps --force, so it moves the folder aside again', async () => {
