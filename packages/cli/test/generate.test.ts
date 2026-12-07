@@ -51,7 +51,11 @@ async function run(keep: Example[], to = tempDir(), from = templateDir()) {
   return to;
 }
 
-describe('generate', () => {
+// These copy the whole bundled template: about a second on a Windows runner, and over 5 s (the default)
+// on a slow one, which once failed a release run.
+const COPIES = { timeout: 30_000 };
+
+describe('generate', COPIES, () => {
   it('all examples', async () => {
     const to = await run(['lib', 'cli', 'web']);
     for (const name of ['shared', 'lib', 'cli', 'web']) {
@@ -144,7 +148,7 @@ describe('generate', () => {
   });
 });
 
-describe('generate, stopped by its signal', () => {
+describe('generate, stopped by its signal', COPIES, () => {
   /** A signal that aborts on its Nth check: each check is `generate` about to start a file call. */
   const abortsOn = (nth: number) => {
     let checks = 0;
