@@ -65,6 +65,7 @@ describe('generate', () => {
     expect(readdirSync(join(to, 'scripts')).sort()).toEqual([
       'check-changesets.mjs',
       'check-changesets.test.ts',
+      'types-node.test.ts',
     ]);
     for (const [file, text] of textFiles(to)) {
       if (file !== 'pnpm-lock.yaml') expect(text, file).not.toContain('@monorepo');
@@ -84,8 +85,9 @@ describe('generate', () => {
   it('removes scripts/ when the template-only files were all of it', async () => {
     const from = tempDir();
     cpSync(templateDir(), from, { recursive: true });
-    for (const file of ['check-changesets.mjs', 'check-changesets.test.ts']) {
-      rmSync(join(from, 'scripts', file));
+    // Leaves only the template-only check-examples files, whatever else the template ships.
+    for (const file of readdirSync(join(from, 'scripts'))) {
+      if (!file.startsWith('check-examples.')) rmSync(join(from, 'scripts', file));
     }
     const to = await run(['lib', 'cli', 'web'], join(tempDir(), 'out'), from);
     expect(existsSync(join(to, 'scripts'))).toBe(false);
