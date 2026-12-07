@@ -85,7 +85,8 @@ describe('lockfileEntries', () => {
     const entries = lockfileEntries(bundled);
     expect(entries).toContain('typescript@7.0.2');
     expect(entries).toContain('@pnpm/exe.android-arm64@12.15.0');
-    expect([...entries].some((e) => e.startsWith('@commitlint/cli@21.2.4('))).toBe(true);
+    // A snapshot entry with its peers in parentheses; any version, so a template bump doesn't break it.
+    expect([...entries].some((e) => /^@commitlint\/cli@[^(]+\(/.test(e))).toBe(true);
   });
 });
 
