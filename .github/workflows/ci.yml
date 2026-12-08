@@ -78,6 +78,18 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      # The tarball npm would publish: fresh-machine runs it through npm exec and pnpm dlx.
+      - name: Pack the package
+        run: pnpm -F create-ts-monorepo-starter pack --out "$RUNNER_TEMP/cli.tgz"
+
+      - name: Upload the packed package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-tgz
+          path: ${{ runner.temp }}/cli.tgz
+          if-no-files-found: error
+          retention-days: 7
+
   # Runs the unit tests on every Node.js major the packages support (engines.node), on Linux, macOS and Windows.
   compat:
     name: test (node ${{ matrix.node }}, ${{ matrix.os }})
@@ -231,6 +243,26 @@ jobs:
       # The script runs the CLI in a temp folder outside any repository, with its own git identity.
       - name: Run the CLI and check the result
         run: node packages/cli/test/e2e/fresh-machine.mjs "$RUNNER_TEMP/cli/dist/cli.js" "$PNPM_CASE"
+
+      - name: Download the packed package
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-tgz
+          path: ${{ runner.temp }}/cli-tgz
+
+      # README "For agents": npm exec and pnpm dlx print only the CLI's JSON on stdout, and pass its exit code through.
+      - name: Run the CLI through the launchers
+        run: node packages/cli/test/e2e/launchers.mjs "$RUNNER_TEMP/cli-tgz/cli.tgz" "$RUNNER_TEMP/cli/dist/cli.js"
+
+      # npm's current major, on one machine; the step above used the npm Node.js 24 comes with.
+      - name: Install npm 12
+        if: matrix.pnpm == '10.34.8' && matrix.os == 'ubuntu-latest'
+        # The npm a user may have is what this step tests, so no lockfile applies.
+        run: npm install -g npm@12.2.3 # zizmor: ignore[adhoc-packages]
+
+      - name: Run the CLI through the launchers with npm 12
+        if: matrix.pnpm == '10.34.8' && matrix.os == 'ubuntu-latest'
+        run: node packages/cli/test/e2e/launchers.mjs "$RUNNER_TEMP/cli-tgz/cli.tgz" "$RUNNER_TEMP/cli/dist/cli.js" 12
 
   # Audits the workflows themselves (zizmor): injection, excessive permissions, unsafe triggers, unpinned actions.
   workflows:
