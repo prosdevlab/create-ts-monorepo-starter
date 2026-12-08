@@ -116,6 +116,31 @@ const PACKAGES: Record<Example, string[]> = { lib: ['lib', 'shared'], cli: ['cli
 
 const TAIL_LINES = 20;
 
+/** No pnpm: the install uses a temporary one through npm exec. A dry run predicts the same warning. */
+export function pnpmMissing(install: boolean, pin: string): Problem {
+  const doing = install ? 'Installing' : 'Updating the lockfile';
+  return {
+    code: 'pnpm-missing',
+    title: "pnpm isn't installed",
+    lines: [`${doing} with a temporary pnpm ${pin} instead (npm exec).`],
+    fixes: [{ argv: ['npm', 'install', '-g', 'pnpm'], scope: 'user' }],
+  };
+}
+
+export const GIT_MISSING: Problem = {
+  code: 'git-missing',
+  title: "git isn't installed",
+  lines: ['The project has no git repository.'],
+  fixes: [],
+};
+
+export const GIT_NO_IDENTITY: Problem = {
+  code: 'git-no-identity',
+  title: 'Initialized git without a commit',
+  lines: ['git has no user.name or user.email, so the files are staged but not committed.'],
+  fixes: [],
+};
+
 export function planFromOptions(
   o: Options,
   cwd: string,
@@ -266,7 +291,7 @@ const firstLine = (error: unknown) =>
   (error instanceof Error ? error.message : String(error)).split('\n')[0] ?? '';
 
 /** Resolves when `work` settles, either way, or after `ms`, whichever comes first. */
-function settled(work: Promise<unknown>, ms: number): Promise<void> {
+export function settled(work: Promise<unknown>, ms: number): Promise<void> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<void>((done) => {
     timer = setTimeout(done, ms);
@@ -302,6 +327,8 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     warnings.push({ code, title, lines: shown, fixes });
     ui.warn(title, shown);
   };
+  const warnWith = (problem: Problem) =>
+    warn(problem.code, problem.title, problem.lines, problem.fixes);
   // `checkSwitch`'s folder: an interrupt while pnpm switches leaves it for the handler to remove.
   const scratch: string[] = [];
   // Set when the run has failed and is cleaning up: a Ctrl-C then reports this failure, not `interrupted`.
@@ -427,7 +454,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
         if (init.code === 0) git = 'ready';
         else if (init.code === 127) {
           git = 'no-git';
-          warn('git-missing', "git isn't installed", ['The project has no git repository.']);
+          warnWith(GIT_MISSING);
         } else {
           git = 'failed';
           warn('git-failed', "Couldn't initialize git", [(init.stderr || init.stdout).trim()]);
@@ -437,15 +464,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
 
     const command = installCommand(pnpm, temp, !plan.install);
     const what = plan.install ? 'install dependencies' : 'update the lockfile';
-    if (pnpm.kind === 'none') {
-      const doing = plan.install ? 'Installing' : 'Updating the lockfile';
-      warn(
-        'pnpm-missing',
-        "pnpm isn't installed",
-        [`${doing} with a temporary pnpm ${pin} instead (npm exec).`],
-        [{ argv: ['npm', 'install', '-g', 'pnpm'], scope: 'user' }]
-      );
-    }
+    if (pnpm.kind === 'none') warnWith(pnpmMissing(plan.install, pin));
     const using = pnpm.kind === 'ok' ? ` with pnpm ${pin}` : '';
     const clock = deps.clock ?? (() => performance.now());
     const started = clock();
@@ -488,11 +507,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
         ]);
       }
       if (outcome === 'committed') ui.step('Initialized git with a first commit');
-      if (outcome === 'no-identity') {
-        warn('git-no-identity', 'Initialized git without a commit', [
-          'git has no user.name or user.email, so the files are staged but not committed.',
-        ]);
-      }
+      if (outcome === 'no-identity') warnWith(GIT_NO_IDENTITY);
     }
 
     let backup: string | undefined;

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { CANCEL_SYMBOL } from '@clack/prompts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { DryRunDeps } from '../src/dryrun';
 import { execute, HINT, type MainIo, main, TOOLCHAIN } from '../src/main';
 import { exitCode, type Outcome } from '../src/outcome';
 import type { Exec } from '../src/pnpm';
@@ -435,7 +436,7 @@ packages:
   });
 
   const exec =
-    (replies: Record<string, { code: number; stderr?: string }> = {}): Exec =>
+    (replies: Record<string, { code: number; stdout?: string; stderr?: string }> = {}): Exec =>
     async (cmd, args) => {
       const line = [cmd, ...args].join(' ');
       const key = Object.keys(replies).find((prefix) => line.startsWith(prefix));
@@ -840,6 +841,77 @@ packages:
         left: { target: 'complete' },
       });
       expect(calls).toEqual(textCalls);
+    });
+
+    describe('--dry-run', () => {
+      let scratch: string;
+      beforeEach(() => {
+        scratch = mkdtempSync(join(tmpdir(), 'ctms-main-dry-'));
+      });
+      afterEach(() => {
+        rmSync(scratch, { recursive: true, force: true });
+      });
+      /** The dry run's own deps; `run` gets deps that fail if it's ever reached. */
+      const dry = (argv: string[], replies: Parameters<typeof exec>[0] = {}, setup?: () => void) =>
+        both({
+          argv: [...argv, '--dry-run'],
+          ...(setup && { setup }),
+          deps: () =>
+            runDeps({
+              generate: async () => {
+                throw new Error('run() was reached');
+              },
+            }),
+          io: {
+            exec: exec(replies),
+            dryRunDeps: { generate: generate(), templateDir: template, scratchRoot: scratch },
+          },
+        });
+
+      it('is planned, and creates nothing next to the target or in its scratch folder', async () => {
+        const { object, calls, textCalls, code } = await dry(['my-tools', '-y']);
+        expect(code).toBe(0);
+        expect(object).toMatchObject({
+          kind: 'planned',
+          project: { path: target, folder: 'my-tools', scope: '@my-tools' },
+          target: 'missing',
+          git: 'commit',
+          install: { with: 'pnpm', lockfileOnly: false },
+          pnpm: { found: '12.15.0', switch: 'not-checked' },
+          files: ['package.json', 'pnpm-lock.yaml'],
+          warnings: [],
+        });
+        expect(calls).toEqual(textCalls);
+        expect(calls.at(-1)).toBe('step: Dry run: nothing was created');
+        expect(readdirSync(cwd)).toEqual(['template-src']);
+        expect(readdirSync(scratch)).toEqual([]);
+      });
+
+      it('fails as the real run would on a folder with files, with no left and no retry', async () => {
+        const { object, code } = await dry(['my-tools', '-y'], {}, nonEmptyTarget);
+        expect(code).toBe(1);
+        expect(object.error.code).toBe('target-not-empty');
+        expect(object).not.toHaveProperty('left');
+        expect(object).not.toHaveProperty('retry');
+      });
+
+      it('with --force, says the folder would move aside, and leaves it as it is', async () => {
+        const { object } = await dry(['my-tools', '-y', '--force'], {}, nonEmptyTarget);
+        expect(object).toMatchObject({ kind: 'planned', target: 'not-empty' });
+        expect(readdirSync(target).sort()).toEqual(['a.txt', 'b.txt']);
+        expect(readdirSync(cwd).sort()).toEqual(['my-tools', 'template-src']);
+      });
+
+      // A retry is rebuilt from the plan without --dry-run, so offering one would run for real.
+      it('fails with exit 3 for a pnpm too old to use, and never offers a retry', async () => {
+        const { object, code } = await dry(['my-tools', '-y'], {
+          'pnpm --version': { code: 0, stdout: '9.15.0\n' },
+        });
+        expect(code).toBe(3);
+        expect(object.error.code).toBe('pnpm-too-old');
+        expect(object).not.toHaveProperty('left');
+        expect(object).not.toHaveProperty('retry');
+      });
     });
 
     it('created over a backup', async () => {
@@ -1407,6 +1479,52 @@ describe('the command-level interrupt', () => {
     expect(existsSync(dir)).toBe(false);
     expect(cancelled(calls)).toEqual(['fail: Cancelled. Nothing was written.']);
     expect(settled()).toBe(false);
+  });
+
+  it('during a dry run: stops the copy and waits for it before removing its folder', async () => {
+    const { deps, log, fire } = signals();
+    const template = join(cwd, 'template-src');
+    mkdirSync(template);
+    writeFileSync(join(template, 'package.json'), '{ "packageManager": "pnpm@12.15.0" }\n');
+    const scratch = mkdtempSync(join(tmpdir(), 'ctms-main-dry-'));
+    let to = '';
+    // A write already in flight when the signal comes lands after the abort, as a real cp's can.
+    const generate: DryRunDeps['generate'] = async (input) => {
+      to = input.to;
+      await mkdir(input.to, { recursive: true });
+      fire();
+      await new Promise((done) => setTimeout(done, 10));
+      await writeFile(join(input.to, 'late.txt'), '');
+      log.push('copy stopped');
+      input.signal?.throwIfAborted();
+    };
+    const exec: Exec = async (cmd, args) => {
+      const line = [cmd, ...args].join(' ');
+      if (line === 'pnpm --version') return { code: 0, stdout: '10.28.0\n', stderr: '' };
+      if (line.startsWith('git rev-parse')) return { code: 128, stdout: '', stderr: '' };
+      return { code: 0, stdout: 'x\n', stderr: '' };
+    };
+    const { calls, ui } = recordingUi();
+    try {
+      const settled = pending(
+        main(['my-tools', '-y', '--dry-run'], {
+          cwd,
+          ui,
+          exec,
+          interruptDeps: deps,
+          dryRunDeps: { generate, templateDir: template, scratchRoot: scratch },
+        })
+      );
+      await vi.waitFor(() => expect(log).toContain('exit 130'), WAIT);
+      await new Promise((done) => setTimeout(done, 20));
+      expect(log).toEqual(['stop', 'copy stopped', expect.stringMatching(/^remove /), 'exit 130']);
+      expect(to).not.toBe('');
+      expect(readdirSync(scratch)).toEqual([]);
+      expect(cancelled(calls)).toEqual(['fail: Cancelled. Nothing was written.']);
+      expect(settled()).toBe(false);
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 
   it('under --json, writes one object, with no left, before it exits', async () => {

@@ -1,6 +1,7 @@
 import { EXAMPLES, type Example } from './args.js';
 import type { ErrorCode, Failure, Fix, Left, Outcome, Problem, Step } from './outcome.js';
 import type { PnpmStatus } from './pnpm.js';
+import type { RunPlan } from './run.js';
 import { cliVersion, pnpmSpec, templateVersion } from './template.js';
 import { CHECKLIST, nextSteps } from './ui.js';
 
@@ -30,6 +31,9 @@ type Project = {
 
 type GitJson = 'committed' | 'no-identity' | 'no-git' | 'inside-repo' | 'off' | 'failed';
 
+/** What a dry run expects git to do: `init-only` is `no-identity` ahead of time. */
+type GitPlanJson = 'commit' | 'init-only' | 'inside-repo' | 'no-git' | 'off';
+
 type JsonError = Problem & {
   code: ErrorCode;
   output?: string[];
@@ -53,6 +57,21 @@ export type JsonResult =
       warnings: Problem[];
       next: Step[];
       checklist: { item: string; readme: string }[];
+    })
+  | (Base & {
+      /** `--dry-run`: nothing was created. */
+      ok: true;
+      kind: 'planned';
+      project: Project;
+      /** `not-empty` only with `--force`: the real run would move it aside. */
+      target: 'missing' | 'empty' | 'not-empty';
+      git: GitPlanJson;
+      /** `npm-exec`: no pnpm was found, so a temporary one would install. */
+      install: { with: 'pnpm' | 'npm-exec'; lockfileOnly: boolean };
+      pnpm: PnpmJson & { switch: 'not-checked' };
+      /** Relative to `project.path`, `/`-separated on every system, sorted. */
+      files: string[];
+      warnings: Problem[];
     })
   | (Base & { ok: true; kind: 'checked'; pnpm: PnpmJson; warnings: Problem[] })
   | (Base & { ok: true; kind: 'version' })
@@ -83,6 +102,17 @@ const left = (l: Left): Left => ({
   ...(l.backup !== undefined && { backup: l.backup }),
   ...(l.temp !== undefined && { temp: l.temp }),
   ...(l.running && { running: true as const }),
+});
+
+const project = (plan: RunPlan): Project => ({
+  path: plan.target,
+  folder: plan.folder ?? plan.target,
+  name: plan.folderName,
+  scope: plan.scope,
+  examples: {
+    kept: EXAMPLES.filter((example) => plan.keep.includes(example)),
+    removed: EXAMPLES.filter((example) => !plan.keep.includes(example)),
+  },
 });
 
 const pnpm = (status: PnpmStatus): PnpmJson => ({
@@ -126,22 +156,31 @@ export function toJson(outcome: Outcome): JsonResult {
       warnings: outcome.warnings.map(problem),
     };
   }
+  if (outcome.kind === 'planned') {
+    const { plan, planned } = outcome;
+    return {
+      ...base(),
+      ok: true,
+      kind: 'planned',
+      project: project(plan),
+      target: planned.target,
+      git: planned.git,
+      install: {
+        with: planned.pnpm.kind === 'ok' ? 'pnpm' : 'npm-exec',
+        lockfileOnly: !plan.install,
+      },
+      pnpm: { ...pnpm(planned.pnpm), switch: 'not-checked' },
+      files: [...planned.files],
+      warnings: outcome.warnings.map(problem),
+    };
+  }
   const { plan, result } = outcome;
   const { setup, next } = nextSteps(result, plan);
   return {
     ...base(),
     ok: true,
     kind: 'created',
-    project: {
-      path: plan.target,
-      folder: plan.folder ?? plan.target,
-      name: plan.folderName,
-      scope: plan.scope,
-      examples: {
-        kept: EXAMPLES.filter((example) => plan.keep.includes(example)),
-        removed: EXAMPLES.filter((example) => !plan.keep.includes(example)),
-      },
-    },
+    project: project(plan),
     git: result.git,
     install: { ran: result.installed, seconds: result.installed ? result.seconds : 0 },
     pnpm: pnpm(result.pnpm),

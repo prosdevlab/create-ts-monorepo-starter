@@ -32,7 +32,7 @@ interface GenerateInput {
 }
 
 /** Repo-relative paths (with `/`) of every file under `dir`. */
-async function listFiles(dir: string, prefix = ''): Promise<string[]> {
+export async function listFiles(dir: string, prefix = ''): Promise<string[]> {
   const entries = await readdir(join(dir, prefix), { withFileTypes: true });
   const nested = await Promise.all(
     entries.map((entry) => {

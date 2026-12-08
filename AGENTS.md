@@ -61,6 +61,10 @@ In the order a run touches them:
   `NO_COLOR`), the help and version text, the quoting for pasted commands (`shellQuote`, `quoteArg`, `cmdUnsafe`; the
   `Retry:` and `Fix:` lines use them), and `nextSteps`, the commands after a created project (the text checklist
   and the `--json` `next` field both use it).
+- `dryrun.ts`: `--dry-run`. `dryRun` predicts `run` without changing anything next to the target: the same read-only
+  checks (pnpm, git, the folder), a too-old pnpm fails as in a real run, and the files are generated in the system temp
+  folder, listed and removed; a Ctrl-C stops that copy and waits for it (`main`'s guard, `copy`). It never runs the
+  pnpm switch check, which can download pnpm. Its git checks run from the nearest folder that exists.
 - `run.ts`: the orchestration: generate into a temporary folder, `git init`, install, lockfile check, first commit,
   then move into place. `leftBehind` says what a failed or interrupted run left, from the phase and a read of the disk.
 - `template.ts`: where the bundled template is (`dist/template`), its version, the pnpm version from its

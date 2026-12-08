@@ -1,4 +1,6 @@
-import { posix, win32 } from 'node:path';
+import { basename, posix, win32 } from 'node:path';
+import { EXAMPLES } from './args.js';
+import type { GitPlan } from './dryrun.js';
 import { CliError, codeOf, type Failure, type Outcome, type Step } from './outcome.js';
 import { cliVersion, pnpmSpec } from './template.js';
 import { CANCELLED, CancelledError, cmdUnsafe, quoteArg, type Ui } from './ui.js';
@@ -50,6 +52,53 @@ function retryLine(retry: Step, platform: NodeJS.Platform): string[] | undefined
   return [...launcher, ...argv.map((arg) => quoteArg(arg, platform))];
 }
 
+const GIT_TEXT: Record<GitPlan, string | undefined> = {
+  commit: 'Would initialize git with a first commit',
+  'init-only': 'Would initialize git without a commit: git has no user.name or user.email',
+  'inside-repo': 'Would skip git: the folder is inside a git repository',
+  'no-git': undefined,
+  off: undefined,
+};
+
+/** A dry run, worded as the steps the real run would show; its warnings are the real run's. */
+function renderPlanned(
+  outcome: Extract<Outcome, { kind: 'planned' }>,
+  ui: Ui,
+  version: string
+): void {
+  const { plan, planned } = outcome;
+  const kept = EXAMPLES.filter((example) => plan.keep.includes(example));
+  const removed = EXAMPLES.filter((example) => !plan.keep.includes(example));
+  const gone = removed.length > 0 ? `; ${removed.join(', ')} removed` : '';
+  // The missing identity's warning is worded for after the run; the git line says it ahead of time.
+  for (const warning of outcome.warnings) {
+    if (warning.code !== 'git-no-identity') ui.warn(warning.title, warning.lines);
+  }
+  ui.step(`Would create ${plan.target}`, `${plan.scope}: ${kept.join(', ')}${gone}`);
+  if (planned.target === 'not-empty') {
+    // The real run stamps its own time, so only the pattern is certain.
+    ui.step(
+      `Would move the existing folder aside to ${basename(plan.target)}.backup-<date>-<time>`
+    );
+  }
+  const git = GIT_TEXT[planned.git];
+  if (git) ui.step(git);
+  const doing = plan.install ? 'install dependencies' : 'update the lockfile';
+  ui.step(
+    planned.pnpm.kind === 'ok'
+      ? `Would ${doing} with pnpm ${version}`
+      : `Would ${doing} through npm exec`
+  );
+  ui.step(`Would write ${planned.files.length} files`, 'run with --json to list them');
+  if (planned.pnpm.kind === 'ok') {
+    ui.step(
+      `Not checked: whether pnpm ${planned.pnpm.version} can switch to pnpm ${version}`,
+      'run with --check'
+    );
+  }
+  ui.step('Dry run: nothing was created');
+}
+
 /** Prints an outcome as text. */
 export function renderText(
   outcome: Outcome,
@@ -71,6 +120,10 @@ export function renderText(
     return;
   }
   const version = pnpmSpec().slice('pnpm@'.length);
+  if (outcome.kind === 'planned') {
+    renderPlanned(outcome, ui, version);
+    return;
+  }
   for (const warning of outcome.warnings) ui.warn(warning.title, warning.lines);
   if (outcome.pnpm.kind === 'ok') {
     ui.step(`Ready: pnpm ${outcome.pnpm.version} switches to pnpm ${version} for this project`);

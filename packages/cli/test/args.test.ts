@@ -27,6 +27,7 @@ describe('parseArgv', () => {
       help: false,
       version: false,
       check: false,
+      dryRun: false,
       json: false,
     };
     expect(options([])).toEqual(defaults);
@@ -34,6 +35,17 @@ describe('parseArgv', () => {
 
   it('reads --check', () => {
     expect(options(['--check'])).toMatchObject({ check: true });
+  });
+
+  it('reads --dry-run', () => {
+    expect(options(['x', '--dry-run'])).toMatchObject({ dryRun: true });
+  });
+
+  it("refuses --check with --dry-run: --check isn't read-only", () => {
+    expect(parseArgv(['x', '--check', '--dry-run'])).toEqual({
+      ok: false,
+      message: "--check and --dry-run can't be combined. Run with --help to see the options.",
+    });
   });
 
   it('reads a folder and -y', () => {

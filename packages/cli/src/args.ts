@@ -14,6 +14,8 @@ export interface Options {
   help: boolean;
   version: boolean;
   check: boolean;
+  /** Predict the run, and create nothing. */
+  dryRun: boolean;
   /** One JSON object on stdout; implies `-y`. */
   json: boolean;
 }
@@ -74,8 +76,12 @@ export function parseArgv(argv: string[]): ParseResult {
     help: values.help ?? false,
     version: values.version ?? false,
     check: values.check ?? false,
+    dryRun: values['dry-run'] ?? false,
     json: values.json ?? false,
   };
+  if (options.check && options.dryRun) {
+    return { ok: false, message: `--check and --dry-run can't be combined. ${HINT}` };
+  }
   if (positionals[0] !== undefined) options.folder = positionals[0];
   if (values.scope !== undefined) options.scope = values.scope;
   if (values.examples !== undefined) {
@@ -102,6 +108,7 @@ function parse(argv: string[]) {
       help: { type: 'boolean', short: 'h' },
       version: { type: 'boolean', short: 'v' },
       check: { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
       json: { type: 'boolean' },
     },
   });
