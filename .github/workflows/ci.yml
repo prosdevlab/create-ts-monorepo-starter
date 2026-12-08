@@ -252,17 +252,18 @@ jobs:
 
       # README "For agents": npm exec and pnpm dlx print only the CLI's JSON on stdout, and pass its exit code through.
       - name: Run the CLI through the launchers
-        run: node packages/cli/test/e2e/launchers.mjs "$RUNNER_TEMP/cli-tgz/cli.tgz" "$RUNNER_TEMP/cli/dist/cli.js"
+        run: node packages/cli/test/e2e/launchers.mjs "$RUNNER_TEMP/cli-tgz/cli.tgz" "$RUNNER_TEMP/cli/dist/cli.js" "$PNPM_CASE"
 
-      # npm's current major, on one machine; the step above used the npm Node.js 24 comes with.
+      # npm's current major, on one machine; the step above used the npm Node.js 24 comes with. Only npm exec uses
+      # npm, so the machine with no pnpm is enough, and `none` is never raised the way a version is.
       - name: Install npm 12
-        if: matrix.pnpm == '10.34.8' && matrix.os == 'ubuntu-latest'
+        if: matrix.pnpm == 'none' && matrix.os == 'ubuntu-latest'
         # The npm a user may have is what this step tests, so no lockfile applies.
         run: npm install -g npm@12.2.3 # zizmor: ignore[adhoc-packages]
 
       - name: Run the CLI through the launchers with npm 12
-        if: matrix.pnpm == '10.34.8' && matrix.os == 'ubuntu-latest'
-        run: node packages/cli/test/e2e/launchers.mjs "$RUNNER_TEMP/cli-tgz/cli.tgz" "$RUNNER_TEMP/cli/dist/cli.js" 12
+        if: matrix.pnpm == 'none' && matrix.os == 'ubuntu-latest'
+        run: node packages/cli/test/e2e/launchers.mjs "$RUNNER_TEMP/cli-tgz/cli.tgz" "$RUNNER_TEMP/cli/dist/cli.js" "$PNPM_CASE" 12
 
   # Audits the workflows themselves (zizmor): injection, excessive permissions, unsafe triggers, unpinned actions.
   workflows:
