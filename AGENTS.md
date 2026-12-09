@@ -223,6 +223,9 @@ chore: update dependencies
 - `e2e` job: generates projects (`pnpm test:e2e`) with the built CLI (every combination of examples on Linux, the
   all-examples project on Windows) and runs each project's own CI
 - `fresh-machine` job: runs the built CLI with `-y` on Linux, macOS and Windows with no pnpm, pnpm 9 and pnpm 10
+  (`test/e2e/fresh-machine.mjs`), then runs the packed tarball through `npm exec` and `pnpm dlx` (`test/e2e/launchers.mjs`):
+  each prints only the CLI's JSON on stdout, the same object and exit code as a direct run (README "For agents"). One
+  machine, with no pnpm, runs that again with npm 12
 
 ### Template Main Workflow (`.github/workflows/template-main.yml`)
 
