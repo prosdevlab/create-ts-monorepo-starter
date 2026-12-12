@@ -10,6 +10,9 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const script = join(root, 'scripts/fetch-template.mjs');
 const pinned = JSON.parse(readFileSync(join(root, 'template-version.json'), 'utf8'));
 const temps: string[] = [];
+// These tests run the real fetch script, which clones the template from GitHub. A clone took 8.3 s on a
+// Windows runner, past Vitest's 5 s default, so they get a network's time, not a unit test's.
+const NETWORK = { timeout: 60_000 };
 
 function tempDir() {
   const dir = mkdtempSync(join(tmpdir(), 'template-test-'));
@@ -46,7 +49,7 @@ describe('bundled template', () => {
     expect(DOTFILE_RENAMES).toEqual({ _gitignore: '.gitignore', _npmrc: '.npmrc' });
   });
 
-  it('fetch refuses a tag that moved', () => {
+  it('fetch refuses a tag that moved', NETWORK, () => {
     const dir = tempDir();
     const versionFile = join(dir, 'template-version.json');
     writeFileSync(versionFile, JSON.stringify({ ...pinned, commit: '0'.repeat(40) }));
@@ -71,7 +74,7 @@ describe('bundled template', () => {
     expect(turbo.tasks.build.env).toEqual(expect.arrayContaining(read));
   });
 
-  it('fetch with TEMPLATE_REF records the branch commit', () => {
+  it('fetch with TEMPLATE_REF records the branch commit', NETWORK, () => {
     const dist = join(tempDir(), 'dist');
     const result = fetchTemplate({ TEMPLATE_REF: 'main', TEMPLATE_DIST: dist });
     expect(result.status, result.stderr).toBe(0);
