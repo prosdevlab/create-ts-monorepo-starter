@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMPLES, type Options, parseArgv, wantsJson } from '../src/args';
+import {
+  EXAMPLES,
+  examplesFlag,
+  type Options,
+  parseArgv,
+  splitExamples,
+  wantsJson,
+} from '../src/args';
 
 function options(argv: string[]) {
   const result = parseArgv(argv);
@@ -92,13 +99,31 @@ describe('parseArgv', () => {
 
   it('rejects an unknown example', () => {
     expect(message(['x', '--examples', 'api'])).toBe(
-      'Unknown example "api". Choose from lib, cli, web.'
+      'Unknown example "api". Choose from lib, cli, web, or none.'
+    );
+    expect(message(['x', '--examples', 'NONE'])).toBe(
+      'Unknown example "NONE". Choose from lib, cli, web, or none.'
     );
   });
 
-  it('rejects an empty example list', () => {
-    expect(message(['x', '--examples', ''])).toBe('Choose at least one example.');
-    expect(message(['x', '--examples', ' , '])).toBe('Choose at least one example.');
+  it('rejects an empty example list, and names none', () => {
+    expect(message(['x', '--examples', ''])).toBe('Choose at least one example, or none.');
+    expect(message(['x', '--examples', ' , '])).toBe('Choose at least one example, or none.');
+  });
+
+  it('reads --examples none as no examples', () => {
+    expect(options(['x', '--examples', 'none'])).toMatchObject({ examples: [] });
+    expect(options(['x', '--examples', ' none, none '])).toMatchObject({ examples: [] });
+    expect(options(['x', '--examples', 'none', '--examples', 'none'])).toMatchObject({
+      examples: [],
+    });
+  });
+
+  it('rejects none with an example', () => {
+    const combined = `"none" can't be combined with examples.`;
+    expect(message(['x', '--examples', 'none,lib'])).toBe(combined);
+    expect(message(['x', '--examples', 'lib,none'])).toBe(combined);
+    expect(message(['x', '--examples', 'none', '--examples', 'cli'])).toBe(combined);
   });
 
   it('rejects an unknown option', () => {
@@ -113,6 +138,28 @@ describe('parseArgv', () => {
 
   it('turns other parser errors into a message instead of throwing', () => {
     expect(message(['--scope'])).toMatch(/--scope.*\. Run with --help to see the options\.$/);
+  });
+});
+
+describe('examplesFlag', () => {
+  it('writes the examples as --examples reads them, and none for no examples', () => {
+    expect(examplesFlag(['lib', 'cli'])).toBe('lib,cli');
+    expect(examplesFlag([])).toBe('none');
+  });
+
+  it('round-trips through parseArgv', () => {
+    for (const keep of [[], ['web'], ['lib', 'cli', 'web']] as const) {
+      const parsed = parseArgv(['x', '--examples', examplesFlag(keep)]);
+      expect(parsed.ok && parsed.options.examples).toEqual(keep);
+    }
+  });
+});
+
+describe('splitExamples', () => {
+  it('lists the kept and removed examples in EXAMPLES order', () => {
+    expect(splitExamples(['web', 'lib'])).toEqual({ kept: ['lib', 'web'], removed: ['cli'] });
+    expect(splitExamples([])).toEqual({ kept: [], removed: ['lib', 'cli', 'web'] });
+    expect(splitExamples([...EXAMPLES])).toEqual({ kept: ['lib', 'cli', 'web'], removed: [] });
   });
 });
 

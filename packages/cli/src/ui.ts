@@ -47,7 +47,7 @@ Usage
 
 Options
   --scope <@name>     npm scope for the packages   default: @<folder>
-  --examples <list>   lib, cli, web, comma-separated default: all three
+  --examples <list>   lib, cli, web, or none       default: all three
   --no-git            don't initialize git
   --no-install        don't install dependencies
   --force             move a non-empty folder aside first
@@ -308,14 +308,14 @@ export function createAsk(prompts: Prompts = p) {
       const hints = EXAMPLE_HINTS(scope);
       return answer(
         await prompts.multiselect<Example>({
-          message: 'Which examples do you want?',
+          message: 'Which examples do you want? (optional)',
           options: EXAMPLES.map((value) => ({
             value,
             label: value,
             hint: hints[value],
           })),
           initialValues: initial,
-          required: true,
+          required: false,
         })
       );
     },

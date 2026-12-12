@@ -4,7 +4,15 @@ import { Writable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import type { RunPlan, RunResult } from '../src/run';
 import { templateVersion } from '../src/template';
-import { helpText, nextSteps, plainUi, shellQuote, versionText } from '../src/ui';
+import {
+  createAsk,
+  helpText,
+  nextSteps,
+  type Prompts,
+  plainUi,
+  shellQuote,
+  versionText,
+} from '../src/ui';
 
 const { version } = JSON.parse(
   readFileSync(new URL('../package.json', import.meta.url), 'utf8')
@@ -86,7 +94,7 @@ describe('helpText', () => {
         '',
         'Options',
         '  --scope <@name>     npm scope for the packages   default: @<folder>',
-        '  --examples <list>   lib, cli, web, comma-separated default: all three',
+        '  --examples <list>   lib, cli, web, or none       default: all three',
         "  --no-git            don't initialize git",
         "  --no-install        don't install dependencies",
         '  --force             move a non-empty folder aside first',
@@ -105,6 +113,24 @@ describe('helpText', () => {
         'npm needs -- before the options. Docs: https://github.com/prosdevlab/create-ts-monorepo-starter#options',
       ].join('\n')
     );
+  });
+});
+
+describe('createAsk: examples', () => {
+  it('lets the question be answered with no example, and says so', async () => {
+    const seen: Record<string, unknown>[] = [];
+    const prompts = {
+      multiselect: async (options: Record<string, unknown>) => {
+        seen.push(options);
+        return [];
+      },
+    } as unknown as Prompts;
+    expect(await createAsk(prompts).examples('@acme', ['lib'])).toEqual([]);
+    expect(seen[0]).toMatchObject({
+      message: 'Which examples do you want? (optional)',
+      required: false,
+      initialValues: ['lib'],
+    });
   });
 });
 

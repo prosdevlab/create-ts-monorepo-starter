@@ -17,10 +17,11 @@ const LOCKFILE_ALLOWED = '@vitest/browser-playwright';
 
 const LEFTOVERS = ['@monorepo', 'example:', 'template-only'];
 
-// Every non-empty subset of the examples, smallest first.
-const ALL = [1, 2, 4, 3, 5, 6, 7].map((mask) =>
-  EXAMPLES.filter((_, i) => mask & (1 << i)).join(',')
-);
+// --examples none, then every non-empty subset of the examples, smallest first.
+const ALL = [
+  'none',
+  ...[1, 2, 4, 3, 5, 6, 7].map((mask) => EXAMPLES.filter((_, i) => mask & (1 << i)).join(',')),
+];
 
 // E2E_SUBSETS="lib,cli,web" (space-separated) runs only those subsets; unset or empty runs all.
 const listed = process.env.E2E_SUBSETS?.split(/\s+/).filter(Boolean) ?? [];
@@ -55,7 +56,7 @@ describe.concurrent('a generated project passes its own CI', () => {
     it(
       `--examples ${subset}`,
       async ({ expect }) => {
-        const kept = subset.split(',') as Example[];
+        const kept = subset === 'none' ? [] : (subset.split(',') as Example[]);
         const box = sandbox(subset.replaceAll(',', '-'));
         let passed = false;
         try {

@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { CANCEL_SYMBOL } from '@clack/prompts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Options } from '../src/args';
 import type { DryRunDeps } from '../src/dryrun';
-import { execute, HINT, type MainIo, main, TOOLCHAIN } from '../src/main';
+import { execute, HINT, type MainIo, main, summary, TOOLCHAIN } from '../src/main';
 import { exitCode, type Outcome } from '../src/outcome';
 import type { Exec } from '../src/pnpm';
 import type { RunDeps } from '../src/run';
@@ -1761,5 +1762,18 @@ describe('the command-level interrupt', () => {
     await new Promise((done) => setTimeout(done, 20));
     expect(log).toEqual(['exit 1']);
     expect(lines).toEqual([]);
+  });
+});
+
+describe('summary', () => {
+  const base = { git: true, install: true } as Options;
+
+  it('names the examples, then git and the install', () => {
+    expect(summary(base)).toBe('lib, cli and web examples, git, install');
+    expect(summary({ ...base, examples: ['cli'], install: false })).toBe('cli example, git');
+  });
+
+  it('says no examples for --examples none', () => {
+    expect(summary({ ...base, examples: [] })).toBe('no examples, git, install');
   });
 });

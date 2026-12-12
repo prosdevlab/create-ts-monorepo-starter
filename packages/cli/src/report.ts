@@ -1,5 +1,5 @@
 import { basename, posix, win32 } from 'node:path';
-import { EXAMPLES } from './args.js';
+import { type Example, splitExamples } from './args.js';
 import type { GitPlan } from './dryrun.js';
 import { CliError, codeOf, type Failure, type Outcome, type Step } from './outcome.js';
 import { cliVersion, pnpmSpec } from './template.js';
@@ -60,6 +60,13 @@ const GIT_TEXT: Record<GitPlan, string | undefined> = {
   off: undefined,
 };
 
+/** The detail of a dry run's `Would create` step: the scope, the examples kept, and those removed. */
+export function plannedDetail(scope: string, keep: readonly Example[]): string {
+  const { kept, removed } = splitExamples(keep);
+  const gone = removed.length > 0 ? `; ${removed.join(', ')} removed` : '';
+  return `${scope}: ${kept.length > 0 ? kept.join(', ') : 'no examples'}${gone}`;
+}
+
 /** A dry run, worded as the steps the real run would show; its warnings are the real run's. */
 function renderPlanned(
   outcome: Extract<Outcome, { kind: 'planned' }>,
@@ -67,14 +74,11 @@ function renderPlanned(
   version: string
 ): void {
   const { plan, planned } = outcome;
-  const kept = EXAMPLES.filter((example) => plan.keep.includes(example));
-  const removed = EXAMPLES.filter((example) => !plan.keep.includes(example));
-  const gone = removed.length > 0 ? `; ${removed.join(', ')} removed` : '';
   // The missing identity's warning is worded for after the run; the git line says it ahead of time.
   for (const warning of outcome.warnings) {
     if (warning.code !== 'git-no-identity') ui.warn(warning.title, warning.lines);
   }
-  ui.step(`Would create ${plan.target}`, `${plan.scope}: ${kept.join(', ')}${gone}`);
+  ui.step(`Would create ${plan.target}`, plannedDetail(plan.scope, plan.keep));
   if (planned.target === 'not-empty') {
     // The real run stamps its own time, so only the pattern is certain.
     ui.step(

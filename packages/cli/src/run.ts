@@ -1,7 +1,7 @@
 import { rmdirSync } from 'node:fs';
 import { readFile, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { EXAMPLES, type Example, type Options } from './args.js';
+import { EXAMPLES, type Example, type Options, splitExamples } from './args.js';
 import { generate } from './generate.js';
 import { initAndCommit, insideGitRepo } from './git.js';
 import { assertLockfileSubset } from './lockfile.js';
@@ -113,6 +113,21 @@ class RunError extends CliError {
 }
 
 const PACKAGES: Record<Example, string[]> = { lib: ['lib', 'shared'], cli: ['cli'], web: ['web'] };
+
+/** The package names the kept examples bring, in `EXAMPLES` order. */
+function packageNames(scope: string, keep: readonly Example[]): string[] {
+  return splitExamples(keep).kept.flatMap((example) =>
+    PACKAGES[example].map((p) => `${scope}/${p}`)
+  );
+}
+
+/** The detail of the `Created` step: the packages of the kept examples, and the examples removed. */
+export function createdDetail(scope: string, keep: readonly Example[]): string {
+  const { removed } = splitExamples(keep);
+  const packages = packageNames(scope, keep);
+  const gone = removed.length > 0 ? `; ${removed.join(', ')} removed` : '';
+  return `${packages.length > 0 ? packages.join(', ') : 'no packages'}${gone}`;
+}
 
 const TAIL_LINES = 20;
 
@@ -437,11 +452,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
     }
     // A signal during the copy's last file call lets it finish: the handler owns the exit from here.
     if (interrupted) await never;
-    const kept = EXAMPLES.filter((example) => plan.keep.includes(example));
-    const removed = EXAMPLES.filter((example) => !plan.keep.includes(example));
-    const packages = kept.flatMap((example) => PACKAGES[example].map((p) => `${plan.scope}/${p}`));
-    const gone = removed.length > 0 ? `; ${removed.join(', ')} removed` : '';
-    ui.step(`Created ${name}`, `${packages.join(', ')}${gone}`);
+    ui.step(`Created ${name}`, createdDetail(plan.scope, plan.keep));
 
     // git init comes before the install, whose `prepare` script installs the git hooks.
     let git: GitOutcome | 'ready' = 'off';
@@ -542,7 +553,7 @@ export async function run(plan: RunPlan, ui: Ui, deps: RunDeps = {}): Promise<Ru
       pnpm,
       installed,
       git: outcome,
-      packages,
+      packages: packageNames(plan.scope, plan.keep),
       seconds: plan.install ? seconds : 0,
       warnings,
       ...(backup && { backup }),
