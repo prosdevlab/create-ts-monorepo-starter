@@ -39,8 +39,8 @@ two blank lines.
 - **`--examples none`** keeps no example. `none` combined with an example name (`none,lib`) is a usage error, exit 2:
   `"none" can't be combined with examples.` An empty list (`--examples ""`) stays an error, and its message names
   the new choice: `Choose at least one example, or none.`
-- **The prompt** allows submitting with nothing selected (clack's `multiselect`, `required: false`). The hint under
-  the question says so: `Space to select; none is fine.` (The exact clack option for a hint is checked in Part 3.)
+- **The prompt** allows submitting with nothing selected (clack's `multiselect`, `required: false`). clack has no hint
+  for the question itself, only per option, so the question says so: `Which examples do you want? (optional)`.
 - **The recommended-setup summary** (`main.ts` `summary`) is built from the flags given, so `--examples none` in an
   interactive run reaches it with `[]`. Today that prints `" and undefined examples"`. It says `no examples`.
 - **The `Created` line** with no examples: `Created my-tools · no packages; lib, cli, web removed`.

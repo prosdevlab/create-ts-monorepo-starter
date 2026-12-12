@@ -1,3 +1,4 @@
+import { examplesFlag } from './args.js';
 import type { ErrorCode, Outcome, Step } from './outcome.js';
 import type { RunPlan } from './run.js';
 
@@ -32,7 +33,7 @@ export function retryStep(
     '--scope',
     plan.scope,
     '--examples',
-    plan.keep.join(','),
+    examplesFlag(plan.keep),
     ...(plan.git ? [] : ['--no-git']),
     ...(plan.install ? [] : ['--no-install']),
     ...(json ? ['--json'] : []),

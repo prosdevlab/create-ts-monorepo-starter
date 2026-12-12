@@ -68,12 +68,13 @@ async function fileCount(target: string): Promise<number> {
   return (await readdir(target).catch(() => [''])).length;
 }
 
-function summary(options: Options): string {
+/** The recommended-setup answer: the examples, then git and the install, from the flags given. */
+export function summary(options: Options): string {
   const examples = options.examples ?? [...EXAMPLES];
-  const named =
-    examples.length === 1
-      ? examples[0]
-      : `${examples.slice(0, -1).join(', ')} and ${examples.at(-1)}`;
+  let named = 'no';
+  if (examples.length === 1) named = examples[0] ?? named;
+  else if (examples.length > 1)
+    named = `${examples.slice(0, -1).join(', ')} and ${examples.at(-1)}`;
   const steps = [options.git && 'git', options.install && 'install'].filter(Boolean);
   return [`${named} ${examples.length === 1 ? 'example' : 'examples'}`, ...steps].join(', ');
 }

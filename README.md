@@ -83,7 +83,7 @@ What a dry run can't predict, so a real run can still go differently:
 | --- | --- | --- |
 | `[folder]` (first argument) | The project folder, which also names the package | required with `-y` or without a terminal |
 | `--scope <@name>` | npm scope; lowercased, `@` added if missing; letters, digits, `-`, `.` and `_` only | `@` + the folder's package name |
-| `--examples <list>` | `lib`, `cli`, `web`, comma-separated; at least one | all three |
+| `--examples <list>` | `lib`, `cli`, `web`, comma-separated; or `none`, for a workspace with no packages | all three |
 | `--no-git` | Don't initialize git (skipped anyway inside a git repository) | git init and a first commit |
 | `--no-install` | Don't install dependencies; the lockfile is still updated | install |
 | `--force` | Move a non-empty folder aside first | refuse (asks when interactive) |

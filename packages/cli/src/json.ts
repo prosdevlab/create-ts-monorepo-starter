@@ -1,4 +1,4 @@
-import { EXAMPLES, type Example } from './args.js';
+import { type Example, splitExamples } from './args.js';
 import type { ErrorCode, Failure, Fix, Left, Outcome, Problem, Step } from './outcome.js';
 import type { PnpmStatus } from './pnpm.js';
 import type { RunPlan } from './run.js';
@@ -109,10 +109,7 @@ const project = (plan: RunPlan): Project => ({
   folder: plan.folder ?? plan.target,
   name: plan.folderName,
   scope: plan.scope,
-  examples: {
-    kept: EXAMPLES.filter((example) => plan.keep.includes(example)),
-    removed: EXAMPLES.filter((example) => !plan.keep.includes(example)),
-  },
+  examples: splitExamples(plan.keep),
 });
 
 const pnpm = (status: PnpmStatus): PnpmJson => ({

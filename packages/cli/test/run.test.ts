@@ -7,6 +7,7 @@ import type { Outcome } from '../src/outcome';
 import type { Exec, ToolchainError } from '../src/pnpm';
 import { retryStep } from '../src/retry';
 import {
+  createdDetail,
   failedOutcome,
   leftBehind,
   leftOf,
@@ -189,6 +190,12 @@ describe('run', () => {
       expect.stringMatching(/^step: Installed dependencies with pnpm 12\.15\.0 \(\d+s\)$/),
       'step: Initialized git with a first commit',
     ]);
+  });
+
+  it('says no packages in the created step when no example is kept', async () => {
+    const ui = recordingUi();
+    await run(plan({ keep: [], scope: '@acme' }), ui, deps());
+    expect(ui.calls[0]).toBe('step: Created my-tools | no packages; lib, cli, web removed');
   });
 
   it('names the removed examples in the created step', async () => {
@@ -1535,5 +1542,18 @@ describe('on Ctrl-C while the template copies, with the real handler', () => {
     expect(outcome.ok ? undefined : outcome.left).toEqual({ target: 'missing' });
     expect(leftovers()).toEqual([]);
     expect(process.exit).toHaveBeenCalledWith(130);
+  });
+});
+
+describe('createdDetail', () => {
+  it('lists the packages of the kept examples, then the removed examples', () => {
+    expect(createdDetail('@acme', ['lib', 'cli', 'web'])).toBe(
+      '@acme/lib, @acme/shared, @acme/cli, @acme/web'
+    );
+    expect(createdDetail('@acme', ['web'])).toBe('@acme/web; lib, cli removed');
+  });
+
+  it('says no packages when no example is kept', () => {
+    expect(createdDetail('@acme', [])).toBe('no packages; lib, cli, web removed');
   });
 });

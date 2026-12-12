@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Planned } from '../src/dryrun';
 import type { Outcome } from '../src/outcome';
 import { tooOld } from '../src/pnpm';
-import { failureFrom, renderText, usageFailure } from '../src/report';
+import { failureFrom, plannedDetail, renderText, usageFailure } from '../src/report';
 import { cliVersion, pnpmSpec } from '../src/template';
 import { CancelledError, shellQuote, type Ui } from '../src/ui';
 
@@ -266,5 +266,16 @@ describe('renderText', () => {
     } as unknown as Outcome;
     renderText(outcome, ui);
     expect(calls).toEqual(['outro']);
+  });
+});
+
+describe('plannedDetail', () => {
+  it('names the scope, the kept examples and the removed ones', () => {
+    expect(plannedDetail('@acme', ['lib', 'cli', 'web'])).toBe('@acme: lib, cli, web');
+    expect(plannedDetail('@acme', ['web', 'lib'])).toBe('@acme: lib, web; cli removed');
+  });
+
+  it('says no examples when none is kept', () => {
+    expect(plannedDetail('@acme', [])).toBe('@acme: no examples; lib, cli, web removed');
   });
 });

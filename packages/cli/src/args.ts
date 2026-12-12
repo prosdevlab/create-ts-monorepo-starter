@@ -28,6 +28,22 @@ function isExample(value: string): value is Example {
   return (EXAMPLES as readonly string[]).includes(value);
 }
 
+/** `--examples none`: keep no example. */
+const NONE = 'none';
+
+/** The examples `keep` keeps and removes, each in `EXAMPLES` order. */
+export function splitExamples(keep: readonly Example[]): { kept: Example[]; removed: Example[] } {
+  return {
+    kept: EXAMPLES.filter((example) => keep.includes(example)),
+    removed: EXAMPLES.filter((example) => !keep.includes(example)),
+  };
+}
+
+/** `keep` as `--examples` reads it back: comma-separated, or `none` for no examples. */
+export function examplesFlag(keep: readonly Example[]): string {
+  return keep.length === 0 ? NONE : keep.join(',');
+}
+
 function parseExamples(raw: string): Example[] | string {
   const entries = [
     ...new Set(
@@ -37,10 +53,15 @@ function parseExamples(raw: string): Example[] | string {
         .filter(Boolean)
     ),
   ];
-  if (entries.length === 0) return 'Choose at least one example.';
+  if (entries.length === 0) return `Choose at least one example, or ${NONE}.`;
+  if (entries.includes(NONE)) {
+    return entries.length === 1 ? [] : `"${NONE}" can't be combined with examples.`;
+  }
   const examples: Example[] = [];
   for (const entry of entries) {
-    if (!isExample(entry)) return `Unknown example "${entry}". Choose from ${EXAMPLES.join(', ')}.`;
+    if (!isExample(entry)) {
+      return `Unknown example "${entry}". Choose from ${EXAMPLES.join(', ')}, or ${NONE}.`;
+    }
     examples.push(entry);
   }
   return examples;

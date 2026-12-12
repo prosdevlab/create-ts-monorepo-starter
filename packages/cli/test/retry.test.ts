@@ -92,6 +92,13 @@ describe('retryStep', () => {
     ).toEqual([...ARGS, '--no-git', '--no-install', '--json', '--', 'my-tools']);
   });
 
+  it('writes --examples none when no example is kept', () => {
+    const empty = { ...plan, keep: [] };
+    expect(
+      retryStep(failed('install-failed', { target: 'missing' }), empty, '/work')?.argv
+    ).toEqual([...['-y', '--scope', '@my-tools', '--examples', 'none', '--', 'my-tools']]);
+  });
+
   it('puts the folder last, after --, so a folder starting with - stays a folder', () => {
     const dashed = { ...plan, folder: '-odd' };
     expect(
