@@ -1,5 +1,17 @@
 # create-ts-monorepo-starter
 
+## 0.7.0
+
+### Minor Changes
+
+- c1cc5b4: `--examples none` generates a workspace with no example packages, and the examples question can be answered with none selected. The project passes its own CI with no packages.
+
+### Patch Changes
+
+- b84f7e0: Generated files no longer have double blank lines where example blocks were removed (README.md, AGENTS.md and the CI workflow had one each).
+- 7daf69b: The help text now points at the options in this CLI's README (https://github.com/prosdevlab/create-ts-monorepo-starter#options); it used to point at the generated project's README, which doesn't document them. The npm page links to the website, https://ts-monorepo.prosdevlab.com.
+- 97df7d2: Bundle template v2.5.3 (https://github.com/prosdevlab/ts-monorepo-starter/releases/tag/v2.5.3).
+
 ## 0.6.0
 
 ### Minor Changes
