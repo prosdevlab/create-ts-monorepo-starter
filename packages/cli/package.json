@@ -11,7 +11,7 @@
     "turborepo"
   ],
   "license": "MIT",
-  "homepage": "https://github.com/prosdevlab/create-ts-monorepo-starter#readme",
+  "homepage": "https://ts-monorepo.prosdevlab.com",
   "bugs": {
     "url": "https://github.com/prosdevlab/create-ts-monorepo-starter/issues"
   },

@@ -102,7 +102,7 @@ describe('helpText', () => {
         '  pnpm create ts-monorepo-starter my-tools -y',
         '  npm create ts-monorepo-starter@latest my-tools -- --examples lib,cli',
         '',
-        'npm needs -- before the options. Docs: README of the generated project.',
+        'npm needs -- before the options. Docs: https://github.com/prosdevlab/create-ts-monorepo-starter#options',
       ].join('\n')
     );
   });

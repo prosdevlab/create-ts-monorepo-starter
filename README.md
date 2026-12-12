@@ -9,6 +9,8 @@ A command-line tool that creates a TypeScript monorepo from the
 Vitest, Changesets, and a CI that publishes to npm with provenance and no stored token. You pick which examples to
 keep, and get a project that passes its own CI on the first commit.
 
+Website: [ts-monorepo.prosdevlab.com](https://ts-monorepo.prosdevlab.com)
+
 ![Running npm create ts-monorepo-starter@latest: choosing a folder, the @acme scope and the lib and cli examples, then installing and committing](docs/demo/demo.gif)
 
 ## Requirements
@@ -133,7 +135,7 @@ Every object has `schemaVersion`, `ok`, `kind` (`created`, `planned`, `checked`,
 ```json
 {
   "schemaVersion": 1,
-  "cli": { "version": "0.4.0", "template": { "tag": "v2.4.0", "commit": "<sha>" } },
+  "cli": { "version": "0.6.0", "template": { "tag": "v2.5.2", "commit": "<sha>" } },
   "ok": true,
   "kind": "created",
   "project": {
