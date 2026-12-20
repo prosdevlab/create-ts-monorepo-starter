@@ -8,7 +8,14 @@
     "typescript",
     "monorepo",
     "pnpm",
-    "turborepo"
+    "turborepo",
+    "biome",
+    "vitest",
+    "changesets",
+    "starter",
+    "boilerplate",
+    "template",
+    "cli"
   ],
   "license": "MIT",
   "homepage": "https://ts-monorepo.prosdevlab.com",
