@@ -6,6 +6,8 @@
 
 - 3913e7e: Bundle template v2.6.0 (https://github.com/prosdevlab/ts-monorepo-starter/releases/tag/v2.6.0).
 
+  **Security:** generated projects get vite 8.4.4, which fixes [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) (critical). Projects generated with 0.7.0 lock vite 8.3.4 and fail `pnpm audit --audit-level high`, the first step of their own CI; in such a project, run `pnpm update vite -r`.
+
 ### Patch Changes
 
 - e373b90: More npm keywords, so npm search finds the package: biome, vitest, changesets, starter, boilerplate, template and cli.
