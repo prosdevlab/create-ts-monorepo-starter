@@ -55,6 +55,7 @@ describe('interrupting and replacing', () => {
         detached: true,
       });
       let stdout = '';
+      let stderr = '';
       let sent = false;
       child.stdout.on('data', (chunk) => {
         stdout += chunk;
@@ -63,13 +64,16 @@ describe('interrupting and replacing', () => {
           process.kill(-(child.pid as number), 'SIGINT');
         }
       });
-      child.stderr.resume();
+      child.stderr.on('data', (chunk) => {
+        stderr += chunk;
+      });
       const code = await new Promise<number | null>((done) => child.on('close', done));
       await groupGone(child.pid as number);
       // pnpm runs in its own process group: give anything still running time to write.
       await settle();
       expect(sent, stdout).toBe(true);
-      expect(code).toBe(130);
+      // An exit code alone can't say why: a failed install exits 4, and its output says what failed.
+      expect(code, `${stdout}\n${stderr}`).toBe(130);
       expect(existsSync(join(box.work, 'p-int'))).toBe(false);
       expect(leftovers('p-int')).toEqual([]);
     },
@@ -102,7 +106,7 @@ describe('interrupting and replacing', () => {
       await groupGone(child.pid as number);
       await settle();
       expect(sent, stderr).toBe(true);
-      expect(code).toBe(130);
+      expect(code, `${stdout}\n${stderr}`).toBe(130);
       expect(stdout.trimEnd().split('\n'), stdout).toHaveLength(1);
       const object = JSON.parse(stdout);
       expect(object).toMatchObject({
@@ -159,7 +163,7 @@ describe('interrupting and replacing', () => {
       const code = await new Promise<number | null>((done) => child.on('close', done));
       await settle();
       expect(sent, stdout).toBe(true);
-      expect(code, stderr).toBe(130);
+      expect(code, `${stdout}\n${stderr}`).toBe(130);
       expect(stderr).toContain('Cancelled. Nothing was written.');
       expect(existsSync(join(box.work, 'p-term'))).toBe(false);
       expect(leftovers('p-term')).toEqual([]);
@@ -188,7 +192,7 @@ describe('interrupting and replacing', () => {
       outro() {},
     };
     const code = await main([], { cwd: box.work, interactive: true, ui, prompts });
-    expect(code).toBe(130);
+    expect(code, failures.join('\n')).toBe(130);
     expect(failures).toEqual([CANCELLED]);
     expect(CANCELLED).toBe('Cancelled. Nothing was written.');
     expect(readdirSync(box.work)).toEqual([]);
