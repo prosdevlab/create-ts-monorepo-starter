@@ -1,5 +1,15 @@
 # create-ts-monorepo-starter
 
+## 0.8.0
+
+### Minor Changes
+
+- 3913e7e: Bundle template v2.6.0 (https://github.com/prosdevlab/ts-monorepo-starter/releases/tag/v2.6.0).
+
+### Patch Changes
+
+- e373b90: More npm keywords, so npm search finds the package: biome, vitest, changesets, starter, boilerplate, template and cli.
+
 ## 0.7.0
 
 ### Minor Changes
