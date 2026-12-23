@@ -83,9 +83,10 @@ describe('lockfileEntries', () => {
 
   it('reads both documents of the bundled lockfile', () => {
     const entries = lockfileEntries(bundled);
-    expect(entries).toContain('typescript@7.0.2');
+    // Any version, so a template bump doesn't break it.
+    expect([...entries].some((e) => /^typescript@\d[^(]*$/.test(e))).toBe(true);
     expect(entries).toContain('@pnpm/exe.android-arm64@12.15.0');
-    // A snapshot entry with its peers in parentheses; any version, so a template bump doesn't break it.
+    // A snapshot entry with its peers in parentheses; any version, for the same reason.
     expect([...entries].some((e) => /^@commitlint\/cli@[^(]+\(/.test(e))).toBe(true);
   });
 });
