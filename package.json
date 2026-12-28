@@ -26,7 +26,7 @@
     "release": "pnpm build && changeset publish"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@changesets/cli": "3.2.0",
     "@changesets/parse": "1.1.0",
     "@commitlint/cli": "21.3.0",
@@ -35,7 +35,7 @@
     "@types/node": "26.6.5",
     "@vitest/coverage-v8": "5.1.2",
     "husky": "9.1.7",
-    "knip": "6.56.2",
+    "knip": "6.58.0",
     "pkg-pr-new": "0.0.96",
     "publint": "0.3.25",
     "turbo": "2.11.17",
